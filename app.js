@@ -637,7 +637,10 @@ async function viewFeed() {
   if (requireLogin('feed')) return;
   $app.innerHTML = `<div class="card center muted">Loading your feed…</div>`;
   try {
-    const data = await api('/api/moments/moments_check', { page: feedPage, limit: 10 });
+    /* The app's main feed uses comments_list?type=wechat_moments (newest first,
+       friends' posts included) — moments_check has no ordering and a narrower
+       visibility set, which made the web feed differ from the app. */
+    const data = await api('/api/moments/comments_list', { type: 'wechat_moments', page: feedPage, limit: 10 });
     const list = data.list || [];
     $app.innerHTML =
       (feedPage === 1 ? composerHtml() : '') +
