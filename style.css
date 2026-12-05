@@ -15,7 +15,8 @@ a { color: #b8860b; text-decoration: none; }
   background: #fffdf8;
   border-bottom: 1px solid #eadfc8;
 }
-.brand { font-size: 20px; font-weight: 800; color: #26241f; }
+.brand { font-size: 20px; font-weight: 800; color: #26241f; display: inline-flex; align-items: center; }
+.brand-logo { height: 38px; width: 38px; border-radius: 10px; display: block; }
 #mainnav { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
 #mainnav a {
   padding: 7px 13px; border-radius: 999px; color: #5c5546; font-weight: 600; font-size: 14px;
