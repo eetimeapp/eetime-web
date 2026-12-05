@@ -1,6 +1,9 @@
 /* EETime Web — Phase 2 (Phase 1 + posting, comments, emoji reactions;
    composer photo uploads via backend STS → Aliyun OSS are wired but the
    /api/upload/sts backend endpoint is prepared, not yet deployed).
+   Square upgrade: category chips, compact cards + detail view (#/square/<id>)
+   with like / collect / follow toggles and read-only comments, "Load more"
+   batches via the list endpoint's `ids` exclusion, tight photo collages.
    Talks to the real app API exactly the way the mobile app does:
    POST <base>/api/<controller>/<action>, params as a JSON string in the
    form field "data", login token in the "token" header.
@@ -658,29 +661,245 @@ async function viewFeed() {
   } catch (e) { showError(e); }
 }
 
+/* ---------- Square ----------
+   Verified against SquareController source (see API-MAP.md §4 + §10):
+   - Categories: POST /api/square/get_square_category {} → bare array of
+     SquareClass rows (id + appended name_text, locale-aware; fall back to
+     name_en / name). Chips filter the list via class_id.
+   - List: POST /api/square/get_square_list {limit, class_id?, ids?} → bare
+     array in RANDOM order, no page param. "Load more" passes the ids already
+     shown in `ids` (the server excludes them) and appends the next batch;
+     the shown-ids reset whenever the category changes.
+   - Detail: POST /api/square/get_square_notes_detail {notes_id} — the param
+     is notes_id, not id; the endpoint is token-optional (in $noTokenExcept),
+     with a token it also returns isFollowed / isCollected / isLiked.
+   - Like:    POST /api/square/like_notes {notes_id} — toggle; returns
+     {points} only (no new count), so counts are updated locally.
+   - Collect: POST /api/square/collect_notes {notes_id} — toggle; returns the
+     collection class only, counts updated locally.
+   - Follow:  POST /api/square/follow_user {user_id} — toggle; empty success.
+   - Comments (read-only here): POST /api/square/getCommentTree
+     {moments_id: <note id>, pid: 0, limit} → bare array of Square comments
+     (user / to_user / children) — Square's own tree, token required. */
+const SQUARE_BATCH = 15;
+let squareClassId = 0;   // 0 = All categories
+let squareShownIds = []; // note ids currently on screen (sent back as `ids`)
+let squareCatsCache = null;
+
+function squareCatNames(n) {
+  const cats = Array.isArray(n.category) ? n.category : (n.category ? [n.category] : []);
+  return cats.map((c) => c.name_text || c.name_en || c.name || '').filter(Boolean);
+}
+function squareCoverHtml(n) {
+  const urls = String(n.images || '').split(',').map((s) => fixUrl(s.trim())).filter(Boolean);
+  if (!urls.length) return '';
+  const u = urls[0];
+  return /\.(mp4|mov|m4v)(\?|$)/i.test(u)
+    ? `<video class="sq-cover" src="${esc(u)}" preload="metadata" muted playsinline></video>`
+    : `<img class="sq-cover" src="${esc(u)}" alt="" loading="lazy">`;
+}
+function squareCard(n) {
+  const s = n.sender || {};
+  return `<article class="card sq-card" data-sq="${n.id}" tabindex="0" role="link" aria-label="Open Square post">
+    ${squareCoverHtml(n)}
+    <div class="post-text clamp2">${esc(n.describe || '')}</div>
+    <div class="post-head sq-head">
+      ${s.avatar ? `<img src="${esc(fixUrl(s.avatar))}" alt="">` : ''}
+      <div>
+        <span class="name">${esc(s.nickname || 'EETime user')}</span>
+        ${squareCatNames(n).map((c) => `<span class="tag">${esc(c)}</span>`).join('')}
+        <div class="small muted">${fmtTime(n.create_time)}</div>
+      </div>
+    </div>
+    <div class="counts"><span>❤️ ${n.like_count ?? 0}</span><span>💬 ${n.comments_count ?? 0}</span><span>⭐ ${n.collection_count ?? 0}</span></div>
+  </article>`;
+}
+function bindSquareCards(root) {
+  root.querySelectorAll('[data-sq]').forEach((el) => {
+    if (el.dataset.bound) return; // Load-more appends re-scan the list — bind once
+    el.dataset.bound = '1';
+    const go = () => { location.hash = '#/square/' + el.dataset.sq; };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
+}
+async function loadSquareCats() {
+  if (squareCatsCache) return squareCatsCache;
+  const data = await api('/api/square/get_square_category', {});
+  squareCatsCache = Array.isArray(data) ? data : (data.list || []);
+  return squareCatsCache;
+}
+async function fetchSquareBatch() {
+  const params = { limit: SQUARE_BATCH };
+  if (squareClassId > 0) params.class_id = squareClassId;
+  if (squareShownIds.length) params.ids = squareShownIds.slice();
+  const data = await api('/api/square/get_square_list', params);
+  return Array.isArray(data) ? data : (data.list || []);
+}
 async function viewSquare() {
   setNav('square');
   if (requireLogin('Square')) return;
-  $app.innerHTML = `<div class="card center muted">Loading the Square…</div>`;
+  squareShownIds = []; // fresh batch (also resets the per-category exclusion list)
+  $app.innerHTML = `<div class="chips" id="sqChips"><span class="small muted">Loading categories…</span></div>
+    <div id="sqList"><div class="card center muted">Loading the Square…</div></div>
+    <div class="loadmore hidden" id="sqMoreWrap"><button type="button" class="ghost" id="sqMoreBtn">Load more</button></div>
+    <p class="small muted center hidden" id="sqEnd">No more posts.</p>`;
   try {
-    const data = await api('/api/square/get_square_list', { limit: 15 });
-    const list = Array.isArray(data) ? data : (data.list || []);
-    $app.innerHTML = list.length ? list.map((n) => {
-      const s = n.sender || {};
-      return `<article class="card">
-        <div class="post-head">
-          ${s.avatar ? `<img src="${esc(fixUrl(s.avatar))}" alt="">` : ''}
-          <div><span class="name">${esc(s.nickname || 'EETime user')}</span>
-          ${n.category && n.category.name ? `<span class="tag">${esc(n.category.name)}</span>` : ''}
-          <div class="small muted">${fmtTime(n.create_time)}</div></div>
+    const cats = await loadSquareCats();
+    const chips = document.getElementById('sqChips');
+    if (chips) {
+      chips.innerHTML = [`<button type="button" class="chip${squareClassId === 0 ? ' active' : ''}" data-class="0">All</button>`]
+        .concat(cats.map((c) => `<button type="button" class="chip${squareClassId === Number(c.id) ? ' active' : ''}" data-class="${c.id}">${esc(c.name_text || c.name_en || c.name || '')}</button>`))
+        .join('');
+      chips.querySelectorAll('[data-class]').forEach((b) => {
+        b.onclick = () => { squareClassId = Number(b.dataset.class); viewSquare(); };
+      });
+    }
+  } catch (e) { /* categories are an enhancement — the list still loads without them */ }
+  const moreBtn = document.getElementById('sqMoreBtn');
+  if (moreBtn) moreBtn.onclick = () => loadMoreSquare(moreBtn, false);
+  await loadMoreSquare(null, true);
+}
+async function loadMoreSquare(btn, first = false) {
+  const listBox = document.getElementById('sqList');
+  if (!listBox) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  try {
+    const batch = await fetchSquareBatch();
+    const fresh = batch.filter((n) => !squareShownIds.includes(Number(n.id)));
+    fresh.forEach((n) => squareShownIds.push(Number(n.id)));
+    if (first) {
+      listBox.innerHTML = fresh.length ? fresh.map(squareCard).join('') : `<div class="card center muted">No Square posts here yet.</div>`;
+    } else if (fresh.length) {
+      listBox.insertAdjacentHTML('beforeend', fresh.map(squareCard).join(''));
+    }
+    bindSquareCards(listBox);
+    const wrap = document.getElementById('sqMoreWrap');
+    const end = document.getElementById('sqEnd');
+    if (!fresh.length) {
+      if (wrap) wrap.classList.add('hidden');
+      if (end && squareShownIds.length) end.classList.remove('hidden');
+    } else {
+      if (wrap) wrap.classList.remove('hidden');
+      if (end) end.classList.add('hidden');
+    }
+  } catch (e) {
+    if (first) { listBox.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    else { showError(e); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Load more'; }
+  }
+}
+function sqCommentHtml(c, depth = 0) {
+  const cu = c.user || {};
+  const kids = Array.isArray(c.children) ? c.children : [];
+  return `<div class="comment${depth ? ' comment-nested' : ''}">
+    <div class="comment-main">
+      ${cu.avatar ? `<img src="${esc(fixUrl(cu.avatar))}" alt="">` : ''}
+      <div class="comment-body">
+        <span class="name">${esc(cu.nickname || 'EETime user')}</span>
+        ${c.to_user && c.to_user.nickname ? `<span class="small muted"> → ${esc(c.to_user.nickname)}</span>` : ''}
+        <div class="comment-text">${esc(c.content || '')}</div>
+        ${c.images ? mediaHtml(c.images) : ''}
+        <div class="small muted">${esc(c.create_time_text || fmtTime(c.create_time))}${(c.emoji_reactions_count ?? 0) ? ` · 💛 ${c.emoji_reactions_count}` : ''}</div>
+      </div>
+    </div>
+    ${depth < 3 ? kids.map((k) => sqCommentHtml(k, depth + 1)).join('') : ''}
+  </div>`;
+}
+async function viewSquareDetail(id) {
+  setNav('square');
+  $app.innerHTML = `<div class="card center muted">Loading this post…</div>`;
+  let n;
+  try {
+    n = await api('/api/square/get_square_notes_detail', { notes_id: Number(id) }, { auth: !!store.token });
+  } catch (e) {
+    $app.innerHTML = `<p><a class="btn ghost small-btn" href="#/square">← Square</a></p>
+      <div class="card center"><h2>Couldn't load this post</h2><p class="muted">${esc(e.message)}</p></div>`;
+    return;
+  }
+  const s = n.sender || {};
+  const loggedIn = !!store.token;
+  const mine = loggedIn && store.user && Number(s.user_id) === Number(store.user.id);
+  document.title = (n.describe ? n.describe.slice(0, 60) + ' · ' : '') + 'EETime Square';
+  $app.innerHTML = `
+    <p><a class="btn ghost small-btn" href="#/square">← Square</a></p>
+    <article class="card">
+      <div class="post-head">
+        ${s.avatar ? `<img src="${esc(fixUrl(s.avatar))}" alt="">` : ''}
+        <div class="grow-head">
+          <span class="name">${esc(s.nickname || 'EETime user')}</span>
+          ${squareCatNames(n).map((c) => `<span class="tag">${esc(c)}</span>`).join('')}
+          <div class="small muted">${fmtTime(n.create_time)}</div>
         </div>
-        ${placeHtml(n.locations)}
-        <div class="post-text">${esc(n.describe || '')}</div>
-        ${mediaHtml(n.images)}
-        <div class="counts"><span>❤️ ${n.like_count ?? 0}</span><span>💬 ${n.comments_count ?? 0}</span><span>⭐ ${n.collection_count ?? 0}</span></div>
-      </article>`;
-    }).join('') : `<div class="card center muted">No Square posts yet.</div>`;
-  } catch (e) { showError(e); }
+        ${loggedIn && !mine ? `<button type="button" class="ghost small-btn${Number(n.isFollowed) ? ' toggle-on' : ''}" id="sqFollowBtn">${Number(n.isFollowed) ? 'Following' : 'Follow'}</button>` : ''}
+      </div>
+      ${placeHtml(n.locations)}
+      <div class="post-text">${esc(n.describe || '')}</div>
+      ${mediaHtml(n.images)}
+      <div class="counts">
+        <span>❤️ <span id="sqLikeCount">${n.like_count ?? 0}</span></span>
+        <span>💬 ${n.comments_count ?? 0}</span>
+        <span>⭐ <span id="sqCollectCount">${n.collection_count ?? 0}</span></span>
+      </div>
+      ${loggedIn ? `<div class="post-actions">
+        <button type="button" class="ghost small-btn${Number(n.isLiked) ? ' toggle-on' : ''}" id="sqLikeBtn">${Number(n.isLiked) ? '❤️ Liked' : '🤍 Like'}</button>
+        <button type="button" class="ghost small-btn${Number(n.isCollected) ? ' toggle-on' : ''}" id="sqCollectBtn">${Number(n.isCollected) ? '⭐ Collected' : '☆ Collect'}</button>
+      </div><div id="sqActionErr"></div>` : `<div class="notice center" style="margin-top:12px">Want to like or collect? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}
+    </article>
+    <div class="card">
+      <h3 style="margin:0 0 8px">💬 Comments</h3>
+      <div id="sqComments"><p class="small muted">${loggedIn ? 'Loading comments…' : 'Log in to see comments.'}</p></div>
+    </div>`;
+  const errBox = document.getElementById('sqActionErr');
+  const actionErr = (e) => { if (errBox) errBox.innerHTML = `<div class="error">${esc(e.message)}</div>`; };
+  const likeBtn = document.getElementById('sqLikeBtn');
+  if (likeBtn) likeBtn.onclick = async () => {
+    likeBtn.disabled = true;
+    try {
+      await api('/api/square/like_notes', { notes_id: Number(n.id) });
+      const on = !Number(n.isLiked);
+      n.isLiked = on ? 1 : 0;
+      n.like_count = Math.max(0, (n.like_count ?? 0) + (on ? 1 : -1));
+      document.getElementById('sqLikeCount').textContent = n.like_count;
+      likeBtn.textContent = on ? '❤️ Liked' : '🤍 Like';
+      likeBtn.classList.toggle('toggle-on', on);
+    } catch (e) { actionErr(e); } finally { likeBtn.disabled = false; }
+  };
+  const collectBtn = document.getElementById('sqCollectBtn');
+  if (collectBtn) collectBtn.onclick = async () => {
+    collectBtn.disabled = true;
+    try {
+      await api('/api/square/collect_notes', { notes_id: Number(n.id) });
+      const on = !Number(n.isCollected);
+      n.isCollected = on ? 1 : 0;
+      n.collection_count = Math.max(0, (n.collection_count ?? 0) + (on ? 1 : -1));
+      document.getElementById('sqCollectCount').textContent = n.collection_count;
+      collectBtn.textContent = on ? '⭐ Collected' : '☆ Collect';
+      collectBtn.classList.toggle('toggle-on', on);
+    } catch (e) { actionErr(e); } finally { collectBtn.disabled = false; }
+  };
+  const followBtn = document.getElementById('sqFollowBtn');
+  if (followBtn) followBtn.onclick = async () => {
+    followBtn.disabled = true;
+    try {
+      await api('/api/square/follow_user', { user_id: Number(s.user_id) });
+      const on = !Number(n.isFollowed);
+      n.isFollowed = on ? 1 : 0;
+      followBtn.textContent = on ? 'Following' : 'Follow';
+      followBtn.classList.toggle('toggle-on', on);
+    } catch (e) { actionErr(e); } finally { followBtn.disabled = false; }
+  };
+  if (loggedIn) {
+    const cBox = document.getElementById('sqComments');
+    try {
+      const data = await api('/api/square/getCommentTree', { moments_id: Number(n.id), pid: 0, limit: 20 });
+      const list = Array.isArray(data) ? data : (data.list || []);
+      cBox.innerHTML = list.length ? list.map((c) => sqCommentHtml(c)).join('') : `<p class="small muted">No comments yet.</p>`;
+    } catch (e) {
+      cBox.innerHTML = `<p class="small muted">Couldn't load comments: ${esc(e.message)}</p>`;
+    }
+  }
 }
 
 async function viewCheckins() {
@@ -837,6 +1056,8 @@ function route() {
   const shareMatch = hash.match(/^#\/p\/(\d+)/);
   if (shareMatch) return viewShare(shareMatch[1]);
   if (hash.startsWith('#/login')) return viewLogin();
+  const sqMatch = hash.match(/^#\/square\/(\d+)/);
+  if (sqMatch) return viewSquareDetail(sqMatch[1]);
   if (hash.startsWith('#/square')) return viewSquare();
   if (hash.startsWith('#/checkins')) return viewCheckins();
   if (hash.startsWith('#/goals')) return viewGoals();
