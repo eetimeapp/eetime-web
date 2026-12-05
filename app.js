@@ -369,10 +369,10 @@ function renderUserBox() {
 }
 
 /* ---------- views ---------- */
-async function viewLogin() {
-  setNav('');
-  if (store.token) { location.hash = '#/feed'; return; }
-  $app.innerHTML = `<form class="login card" id="loginForm">
+/* Login form markup + binding, shared by the login page and the guest
+   landing page's hero card (same ids — only one instance exists per page). */
+function loginFormHtml() {
+  return `<form class="login" id="loginForm">
     <h2>Welcome to EETime</h2>
     <p class="muted small">Log in with the same email and password as the app.</p>
     <div id="loginErr"></div>
@@ -385,6 +385,8 @@ async function viewLogin() {
     <div id="googleLoginArea"></div>
     <p class="small muted">Phone-number and Apple sign-in exist in the app API but are not wired in this prototype.</p>
   </form>`;
+}
+function bindLoginForm() {
   document.getElementById('loginForm').onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = document.getElementById('li_btn');
@@ -402,6 +404,130 @@ async function viewLogin() {
     }
   };
   initGoogleLogin();
+}
+
+async function viewLogin() {
+  setNav('');
+  if (store.token) { location.hash = '#/feed'; return; }
+  $app.innerHTML = `<div class="card login-card">${loginFormHtml()}</div>`;
+  bindLoginForm();
+}
+
+/* ---------- Guest landing (not logged in) ----------
+   Design follows the approved artifact "EETime 網頁版：首次訪客介紹頁設計":
+   light-blue page, white rounded cards, navy headings, bright blue actions,
+   blue gradient CTA panels. The artifact's phone mockup is replaced by the
+   real login card (hero right column) so guests can sign in right there.
+   Sample/example copy is global / US-first only (standing rule).
+   Honest note: the feed API needs a login token, so there is no fake public
+   feed — "Browse the feed" points guests to the login card, and the one
+   genuinely public surface (a shared post) is linked as an example. */
+function featureCardsHtml() {
+  const items = [
+    ['Check in, anywhere', 'Check in at real places — restaurants, parks, cities — and tell the world what it was like.'],
+    ['Share journeys &amp; tips', 'Turn a day out, a trip or a great find into a post or journey others can follow.'],
+    ['Chat privately', 'Message friends one-to-one, plan meetups and share finds — without a public feed.'],
+    ['Earn points &amp; levels', 'Every check-in, journey and tip earns points. Level up as you explore more.'],
+  ];
+  return `<div class="feat-grid">${items.map(([t, d], i) => `
+    <div class="card feat-card"><span class="feat-num">${i + 1}</span>
+      <div><strong>${t}</strong><p class="muted">${d}</p></div></div>`).join('')}
+  </div>`;
+}
+function guestHomeHtml() {
+  return `
+  <section class="hero">
+    <div class="hero-text">
+      <span class="pill-label">Check-ins · Journeys · Chat · Rewards</span>
+      <h1>Record real life. Share what matters. <span class="blue">Earn rewards.</span></h1>
+      <p class="hero-body">EETime is a global platform for real-life check-ins, journeys and
+        useful everyday knowledge, with private chat built in. Log in with your app
+        account to browse, post and chat — everything is free.</p>
+      <div class="hero-ctas">
+        <button class="btn open-app-btn" type="button">Open in EETime app →</button>
+        <a class="btn ghost" href="#guestLoginCard">Browse the feed</a>
+      </div>
+      <p class="small muted">Free on App Store and Google Play. The web version uses your app account.
+        New here? See <a href="#/p/305">a real shared post</a> — no account needed.</p>
+      <div class="sample-card">
+        <div class="small muted">See a real check-in</div>
+        <strong>Check-in · New York</strong>
+        <p class="muted">Street food, 3 friends, 1 great evening. <span class="blue">+ points earned</span></p>
+      </div>
+    </div>
+    <div class="card login-card" id="guestLoginCard">${loginFormHtml()}</div>
+  </section>
+
+  <section class="landing-section">
+    <h2>What you can do on EETime</h2>
+    <p class="muted center-sub">Four things, one app: record, share, chat and earn.</p>
+    ${featureCardsHtml()}
+  </section>
+
+  <section class="landing-section">
+    <p class="pill-label">How it works</p>
+    <h2>From a real moment to a reward</h2>
+    <div class="steps">
+      <div class="card step-card"><span class="feat-num">1</span><strong>Check in</strong>
+        <p class="muted">Check in at a place — a restaurant, a park, a city — and tell us what it was like.</p></div>
+      <div class="card step-card"><span class="feat-num">2</span><strong>Share it</strong>
+        <p class="muted">Your check-in becomes a post, a journey or a tip others can find and save.</p></div>
+      <div class="card step-card"><span class="feat-num">3</span><strong>Earn rewards</strong>
+        <p class="muted">Check-ins, journeys and tips earn points and levels. The more real you are, the more you earn.</p></div>
+    </div>
+    <div class="banner-blue">
+      <div class="grow"><strong>Explore EETime now</strong><br><span class="small">Start browsing — log in free with your app account.</span></div>
+      <button class="btn btn-white open-app-btn" type="button">Open in EETime app</button>
+      <a class="btn btn-outline-w" href="#guestLoginCard">Browse the feed →</a>
+    </div>
+  </section>
+
+  <section class="landing-section card uwayy-card">
+    <h2>From discovery to shopping — with Uwayy</h2>
+    <p class="muted">Together with Uwayy, our global commerce platform, the things you discover
+      in real life — in New York, London and everywhere — can turn into shopping, too.</p>
+    <p><a class="btn ghost" href="https://www.uwayy.com" target="_blank" rel="noopener">Visit Uwayy</a></p>
+  </section>
+
+  <section class="landing-section">
+    <h2>Frequently asked questions</h2>
+    <div class="card faq-card">
+      <p><strong>Do I need an account to browse?</strong><br>
+      <span class="muted">Shared posts are free to open with no account. To browse the full feed, post, comment or chat, log in with your EETime app account — the web version uses the same account.</span></p>
+      <p><strong>Can I use EETime on the web without the app?</strong><br>
+      <span class="muted">Yes — once you have an app account, you can read the feed, tips and journeys right here on the web.</span></p>
+      <p><strong>What is the difference between EETime and Uwayy?</strong><br>
+      <span class="muted">EETime is a global app for real-life check-ins and journeys, while Uwayy is our shopping platform for the things you discover along the way.</span></p>
+    </div>
+  </section>
+
+  <section class="cta-gradient">
+    <h2>Ready to record your next moment?</h2>
+    <p>Join EETime — check in, share, chat and earn, all in one place.</p>
+    <p>
+      <button class="btn btn-white open-app-btn" type="button">Open in EETime app</button>
+      <a class="btn btn-outline-w" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download on the App Store</a>
+      <a class="btn btn-outline-w" href="${PLAY_URL}" target="_blank" rel="noopener">Get it on Google Play</a>
+    </p>
+    <p class="small">Free to download. The web version uses your app account.</p>
+  </section>`;
+}
+function bindOpenAppButtons(root, shareId) {
+  root.querySelectorAll('.open-app-btn').forEach((b) => {
+    b.onclick = () => {
+      const start = Date.now();
+      window.location.href = APP_SCHEME + (shareId ? 'share?id=' + encodeURIComponent(shareId) : '');
+      setTimeout(() => { if (Date.now() - start < 2500 && !document.hidden) window.open(APP_STORE_URL, '_blank'); }, 1200);
+    };
+  });
+}
+async function viewGuestHome() {
+  setNav('');
+  $app.classList.add('layout-wide');
+  document.title = 'EETime — Record real life. Share what matters. Earn rewards.';
+  $app.innerHTML = guestHomeHtml();
+  bindLoginForm();
+  bindOpenAppButtons($app);
 }
 
 /* ---------- Post composer (text + photos) ----------
@@ -957,70 +1083,71 @@ async function viewGoals() {
   } catch (e) { showError(e); }
 }
 
-/* Guest intro block — share page only. Icons are the company's own 3D icons,
-   as published on the Wix homepage (static.wixstatic.com). */
-const GI_ICONS = {
-  checkins: 'https://static.wixstatic.com/media/48a55e_7463710de40c4d85823720c1329e9308~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_globe.png',
-  square: 'https://static.wixstatic.com/media/48a55e_5ad5682f5da34a6ba22a81da81d6449a~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_scroll.png',
-  points: 'https://static.wixstatic.com/media/48a55e_4241418a2a394332bd10cdf24592f965~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_coins.png',
-  uwayy: 'https://static.wixstatic.com/media/48a55e_1dccf84262d74f5ba0683c0801271d15~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_shop.png'
-};
-function guestIntroHtml() {
-  const item = (icon, alt, title, line) => `
-      <div class="gi-item">
-        <img class="gi-icon" src="${icon}" alt="${alt}" loading="lazy" onerror="this.style.display='none'">
-        <div><strong>${title}</strong><br><span class="muted small">${line}</span></div>
-      </div>`;
+/* Share-page guest panel — artifact artboard 2: a sticky blue-gradient
+   "New to EETime?" panel beside the post on desktop, stacked below on mobile.
+   The four feature cards (featureCardsHtml, numbered blue squares per the
+   artifact) sit under the post/panel area. */
+function guestPanelHtml() {
   return `
-  <section class="card guest-intro">
-    <h2>New to EETime?</h2>
-    <p class="muted gi-lead">EETime is a global platform for recording real life — check-ins,
-      journeys, travel and useful knowledge shared by people everywhere. Together with Uwayy,
-      our global commerce platform, the discoveries you make in real life can turn into shopping, too.</p>
-    <div class="gi-grid">
-      ${item(GI_ICONS.checkins, 'Globe icon', 'Real Life Check-ins', 'Record the places and moments of your real life.')}
-      ${item(GI_ICONS.square, 'Scroll icon', 'Square', 'Useful everyday knowledge and experiences, shared by people around the world.')}
-      ${item(GI_ICONS.points, 'Coins icon', 'Points &amp; Rewards', 'Earn points as you record and share.')}
-      ${item(GI_ICONS.uwayy, 'Shop icon', 'EETime × Uwayy', 'Turn your everyday discoveries into shopping on Uwayy, our global commerce platform.')}
-    </div>
-    <div class="gi-cta">
-      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download on the App Store</a>
-      <a class="btn ghost" href="${PLAY_URL}" target="_blank" rel="noopener">Get it on Google Play</a>
-      <p class="small muted"><a href="https://www.eetimeapp.com" target="_blank" rel="noopener">Learn more at eetimeapp.com</a></p>
-    </div>
+  <aside class="guest-panel">
+    <p class="panel-kicker">New to EETime?</p>
+    <h2>Record real life. Share it. Earn rewards.</h2>
+    <p>Check-ins, journeys, travel tips and chat with friends, all in one app.
+      Together with Uwayy, our global commerce platform, discoveries can turn into shopping, too.</p>
+    <p class="panel-ctas">
+      <button class="btn btn-white open-app-btn" type="button">Open in EETime app</button>
+      <a class="btn btn-outline-w" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download on the App Store</a>
+      <a class="btn btn-outline-w" href="${PLAY_URL}" target="_blank" rel="noopener">Get it on Google Play</a>
+    </p>
+    <p><a class="panel-link" href="#/">See what EETime is →</a></p>
+  </aside>`;
+}
+function shareFeaturesHtml() {
+  return `<section class="landing-section share-features">
+    <h2>What you can do on EETime</h2>
+    ${featureCardsHtml()}
   </section>`;
 }
 
 /* Public share page — no login required (backend: comments_info is token-optional). */
 async function viewShare(id) {
   setNav('');
+  $app.classList.add('layout-wide');
   $app.innerHTML = `<div class="card center muted">Loading this post…</div>`;
   try {
     const m = await api('/api/moments/comments_info', { moments_id: Number(id) }, { auth: false });
     document.title = (m.describe ? m.describe.slice(0, 60) + ' · ' : '') + 'EETime';
     $app.innerHTML = `
-      <div class="appbanner">
-        <div class="grow"><strong>See more on EETime</strong><br>
-        <span class="small">Record life, share what matters, earn rewards.</span></div>
-        <button class="btn" id="openAppBtn">Open in EETime app</button>
-        <a class="btn store" href="${APP_STORE_URL}" target="_blank" rel="noopener">App Store</a>
-        <a class="btn store" href="${PLAY_URL}" target="_blank" rel="noopener">Google Play</a>
+      <div class="share-layout">
+        <div class="share-main">
+          <div class="appbanner">
+            <div class="grow"><strong>See more on EETime</strong><br>
+            <span class="small">Record life, share what matters, earn rewards.</span></div>
+            <button class="btn btn-white open-app-btn" type="button">Open in EETime app</button>
+            <a class="btn store" href="${APP_STORE_URL}" target="_blank" rel="noopener">App Store</a>
+            <a class="btn store" href="${PLAY_URL}" target="_blank" rel="noopener">Google Play</a>
+          </div>
+          ${momentCard(m, { single: true })}
+          ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}
+        </div>
+        ${guestPanelHtml()}
       </div>
-      ${momentCard(m, { single: true })}
-      ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}
-      ${guestIntroHtml()}`;
+      ${shareFeaturesHtml()}`;
     bindPostInteractions($app);
-    document.getElementById('openAppBtn').onclick = () => {
-      const start = Date.now();
-      window.location.href = APP_SCHEME + 'share?id=' + encodeURIComponent(id);
-      setTimeout(() => { if (Date.now() - start < 2500 && !document.hidden) window.open(APP_STORE_URL, '_blank'); }, 1200);
-    };
+    bindOpenAppButtons($app, id);
   } catch (e) {
-    $app.innerHTML = `<div class="card center"><h2>Couldn't load this post</h2>
-      <p class="muted">${esc(e.message)}</p>
-      <p class="muted small">The post may have been removed, or it isn't public.</p>
-      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>
-      ${guestIntroHtml()}`;
+    $app.innerHTML = `
+      <div class="share-layout">
+        <div class="share-main">
+          <div class="card center"><h2>Couldn't load this post</h2>
+          <p class="muted">${esc(e.message)}</p>
+          <p class="muted small">The post may have been removed, or it isn't public.</p>
+          <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>
+        </div>
+        ${guestPanelHtml()}
+      </div>
+      ${shareFeaturesHtml()}`;
+    bindOpenAppButtons($app, id);
   }
 }
 
@@ -1089,6 +1216,8 @@ document.addEventListener('keydown', (e) => {
 /* ---------- router ---------- */
 function route() {
   const hash = location.hash || '#/feed';
+  $app.classList.remove('layout-wide');
+  document.title = 'EETime — Web';
   const shareMatch = hash.match(/^#\/p\/(\d+)/);
   if (shareMatch) return viewShare(shareMatch[1]);
   if (hash.startsWith('#/login')) return viewLogin();
@@ -1097,6 +1226,9 @@ function route() {
   if (hash.startsWith('#/square')) return viewSquare();
   if (hash.startsWith('#/checkins')) return viewCheckins();
   if (hash.startsWith('#/goals')) return viewGoals();
+  /* Home / Feed: guests get the artifact landing page (the feed API needs a
+     token); logged-in users land on their feed as before. */
+  if (!store.token) return viewGuestHome();
   return viewFeed();
 }
 window.addEventListener('hashchange', route);
