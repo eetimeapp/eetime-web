@@ -150,7 +150,7 @@ function mediaHtml(images, single = false) {
   const items = urls.map((u) =>
     /\.(mp4|mov|m4v)(\?|$)/i.test(u)
       ? `<video src="${esc(u)}" controls preload="metadata" playsinline></video>`
-      : `<img src="${esc(u)}" alt="" loading="lazy">`
+      : `<img class="zoomable" src="${esc(u)}" alt="" loading="lazy">`
   ).join('');
   return `<div class="media${single ? ' single' : ''}">${items}</div>`;
 }
@@ -768,6 +768,68 @@ async function viewShare(id) {
       <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>`;
   }
 }
+
+/* ---------- photo lightbox (tap a photo to view it big) ---------- */
+let lbUrls = [], lbIdx = 0, lbTouchX = null;
+function openLightbox(urls, idx) {
+  lbUrls = urls; lbIdx = idx;
+  let lb = document.getElementById('lightbox');
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.id = 'lightbox';
+    lb.innerHTML = `<button class="lb-close" aria-label="Close">✕</button>
+      <button class="lb-prev" aria-label="Previous">‹</button>
+      <img class="lb-img" alt="">
+      <button class="lb-next" aria-label="Next">›</button>
+      <div class="lb-count"></div>`;
+    document.body.appendChild(lb);
+    lb.querySelector('.lb-close').onclick = closeLightbox;
+    lb.querySelector('.lb-prev').onclick = (e) => { e.stopPropagation(); stepLightbox(-1); };
+    lb.querySelector('.lb-next').onclick = (e) => { e.stopPropagation(); stepLightbox(1); };
+    lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
+    lb.addEventListener('touchstart', (e) => { lbTouchX = e.changedTouches[0].clientX; }, { passive: true });
+    lb.addEventListener('touchend', (e) => {
+      if (lbTouchX === null) return;
+      const dx = e.changedTouches[0].clientX - lbTouchX;
+      if (Math.abs(dx) > 40) stepLightbox(dx < 0 ? 1 : -1);
+      lbTouchX = null;
+    }, { passive: true });
+  }
+  lb.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  showLightboxImg();
+}
+function showLightboxImg() {
+  const lb = document.getElementById('lightbox');
+  if (!lb) return;
+  lb.querySelector('.lb-img').src = lbUrls[lbIdx];
+  lb.querySelector('.lb-count').textContent = lbUrls.length > 1 ? `${lbIdx + 1} / ${lbUrls.length}` : '';
+  lb.querySelector('.lb-prev').style.display = lbUrls.length > 1 ? '' : 'none';
+  lb.querySelector('.lb-next').style.display = lbUrls.length > 1 ? '' : 'none';
+}
+function stepLightbox(d) {
+  lbIdx = (lbIdx + d + lbUrls.length) % lbUrls.length;
+  showLightboxImg();
+}
+function closeLightbox() {
+  const lb = document.getElementById('lightbox');
+  if (lb) lb.style.display = 'none';
+  document.body.style.overflow = '';
+}
+document.addEventListener('click', (e) => {
+  const img = e.target.closest('img.zoomable');
+  if (!img) return;
+  const media = img.closest('.media');
+  const imgs = media ? [...media.querySelectorAll('img.zoomable')] : [img];
+  openLightbox(imgs.map((i) => i.src), imgs.indexOf(img));
+});
+document.addEventListener('keydown', (e) => {
+  const lb = document.getElementById('lightbox');
+  if (!lb || lb.style.display === 'none') return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowRight') stepLightbox(1);
+  if (e.key === 'ArrowLeft') stepLightbox(-1);
+});
 
 /* ---------- router ---------- */
 function route() {

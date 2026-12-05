@@ -147,3 +147,16 @@ button.small-btn, .small-btn { padding: 6px 14px; font-size: 13px; }
   padding: 0; border-radius: 50%; background: #26241f; color: #fff;
   font-size: 12px; line-height: 22px; text-align: center;
 }
+
+/* photo lightbox */
+.media img.zoomable { cursor: zoom-in; }
+#lightbox { position: fixed; inset: 0; z-index: 999; background: rgba(12,10,6,.94);
+  display: none; align-items: center; justify-content: center; }
+#lightbox .lb-img { max-width: 94vw; max-height: 92vh; border-radius: 10px; object-fit: contain; }
+#lightbox button { position: absolute; background: rgba(255,255,255,.14); color: #fff; border: none;
+  width: 44px; height: 44px; border-radius: 50%; font-size: 22px; cursor: pointer; line-height: 1; }
+#lightbox .lb-close { top: 14px; right: 14px; }
+#lightbox .lb-prev { left: 10px; top: 50%; transform: translateY(-50%); }
+#lightbox .lb-next { right: 10px; top: 50%; transform: translateY(-50%); }
+#lightbox .lb-count { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  color: #fff; font-size: 14px; background: rgba(255,255,255,.14); padding: 3px 12px; border-radius: 999px; }
