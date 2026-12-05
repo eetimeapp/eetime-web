@@ -1,0 +1,303 @@
+/* EETime Web — Phase 1 prototype.
+   Talks to the real app API exactly the way the mobile app does:
+   POST <base>/api/<controller>/<action>, params as a JSON string in the
+   form field "data", login token in the "token" header.
+   Envelope: {code:200, msg, data} success · 2001 error · 10086 token problem.
+   See API-MAP.md for the grounded details. */
+'use strict';
+
+const API_BASE = 'https://ceshi.eetimeapppic.com';
+const APP_STORE_URL = 'https://apps.apple.com/app/id6468931634';
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.chuangsheng.eetime';
+const APP_SCHEME = 'com.chuangsheng.eetime://'; // best-effort; no dedicated scheme/universal link exists in the app yet (see API-MAP.md)
+
+const store = {
+  get token() { return localStorage.getItem('eetime_token') || ''; },
+  set token(v) { v ? localStorage.setItem('eetime_token', v) : localStorage.removeItem('eetime_token'); },
+  get user() { try { return JSON.parse(localStorage.getItem('eetime_user') || 'null'); } catch { return null; } },
+  set user(v) { v ? localStorage.setItem('eetime_user', JSON.stringify(v)) : localStorage.removeItem('eetime_user'); },
+};
+
+async function api(path, params = {}, { auth = true } = {}) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (auth && store.token) headers['token'] = store.token;
+  let res;
+  try {
+    res = await fetch(API_BASE + path, {
+      method: 'POST',
+      headers,
+      body: 'data=' + encodeURIComponent(JSON.stringify(params)),
+    });
+  } catch (e) {
+    throw new Error('Network error — could not reach the EETime server.');
+  }
+  const json = await res.json().catch(() => null);
+  if (!json || typeof json.code === 'undefined') throw new Error('Unexpected response from the server.');
+  if (json.code === 10086) {
+    const err = new Error(json.msg || 'Session expired — please log in again.');
+    err.code = 10086;
+    throw err;
+  }
+  if (json.code !== 200) {
+    const err = new Error(json.msg || ('Request failed (code ' + json.code + ')'));
+    err.code = json.code;
+    throw err;
+  }
+  return json.data;
+}
+
+/* ---------- helpers ---------- */
+const $app = document.getElementById('app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (t) => {
+  const n = Number(t);
+  if (!n) return '';
+  const d = new Date((n < 1e12 ? n * 1000 : n));
+  return d.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+function mediaHtml(images, single = false) {
+  if (!images) return '';
+  const urls = String(images).split(',').map((s) => s.trim()).filter(Boolean);
+  if (!urls.length) return '';
+  const items = urls.map((u) =>
+    /\.(mp4|mov|m4v)(\?|$)/i.test(u)
+      ? `<video src="${esc(u)}" controls preload="metadata" playsinline></video>`
+      : `<img src="${esc(u)}" alt="" loading="lazy">`
+  ).join('');
+  return `<div class="media${single ? ' single' : ''}">${items}</div>`;
+}
+function placeHtml(loc) {
+  if (!loc) return '';
+  const name = loc.name || loc.title || loc.address || '';
+  return name ? `<span class="place">📍 ${esc(name)}</span>` : '';
+}
+function momentCard(m, { single = false } = {}) {
+  const u = m.user || {};
+  return `<article class="card">
+    <div class="post-head">
+      ${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}
+      <div>
+        <span class="name">${esc(u.nickname || 'EETime user')}</span>
+        ${m.hobby_name ? `<span class="tag">${esc(m.hobby_name)}</span>` : ''}
+        <div class="small muted">${fmtTime(m.create_time)}</div>
+      </div>
+    </div>
+    ${placeHtml(m.locations)}
+    <div class="post-text">${esc(m.describe || '')}</div>
+    ${mediaHtml(m.images, single)}
+    <div class="counts">
+      <span>💛 ${m.emoji_reactions_count ?? 0}</span>
+      <span>💬 ${m.comment_count ?? 0}</span>
+      <span>↗ ${m.share_records_count ?? 0}</span>
+      <a href="#/p/${m.id}">Open / share</a>
+    </div>
+  </article>`;
+}
+function requireLogin(viewName) {
+  if (store.token) return false;
+  $app.innerHTML = `<div class="card center">
+    <h2>Log in to see your ${esc(viewName)}</h2>
+    <p class="muted">The web version uses the same account and data as the EETime app.</p>
+    <a class="btn" href="#/login">Log in</a>
+  </div>`;
+  return true;
+}
+function showError(e) {
+  if (e.code === 10086) { store.token = ''; store.user = null; renderUserBox(); location.hash = '#/login'; return; }
+  $app.innerHTML = `<div class="error">${esc(e.message)}</div>` + $app.innerHTML;
+}
+function setNav(name) {
+  document.querySelectorAll('#mainnav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
+}
+function renderUserBox() {
+  const box = document.getElementById('userbox');
+  const u = store.user;
+  if (store.token && u) {
+    box.innerHTML = `${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}<span>${esc(u.nickname || '')}</span>
+      <button class="ghost" id="logoutBtn">Log out</button>`;
+    document.getElementById('logoutBtn').onclick = () => { store.token = ''; store.user = null; renderUserBox(); location.hash = '#/login'; };
+  } else {
+    box.innerHTML = `<a class="btn" href="#/login">Log in</a>`;
+  }
+}
+
+/* ---------- views ---------- */
+async function viewLogin() {
+  setNav('');
+  if (store.token) { location.hash = '#/feed'; return; }
+  $app.innerHTML = `<form class="login card" id="loginForm">
+    <h2>Welcome to EETime</h2>
+    <p class="muted small">Log in with the same email and password as the app.</p>
+    <div id="loginErr"></div>
+    <label>Email</label>
+    <input type="email" id="li_email" required autocomplete="username">
+    <label>Password</label>
+    <input type="password" id="li_pw" required autocomplete="current-password">
+    <p><button type="submit" id="li_btn" style="width:100%">Log in</button></p>
+    <p class="small muted">Phone-number and Apple/Google sign-in exist in the app API but are not wired in this prototype.</p>
+  </form>`;
+  document.getElementById('loginForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = document.getElementById('li_btn');
+    btn.disabled = true; btn.textContent = 'Logging in…';
+    try {
+      const data = await api('/api/auth/login', {
+        account_type: 'email',
+        email: document.getElementById('li_email').value.trim(),
+        password: document.getElementById('li_pw').value,
+      }, { auth: false });
+      store.token = data.token;
+      store.user = { id: data.id, nickname: data.nickname, avatar: data.avatar };
+      renderUserBox();
+      location.hash = '#/feed';
+    } catch (e) {
+      document.getElementById('loginErr').innerHTML = `<div class="error">${esc(e.message)}</div>`;
+      btn.disabled = false; btn.textContent = 'Log in';
+    }
+  };
+}
+
+let feedPage = 1;
+async function viewFeed() {
+  setNav('feed');
+  if (requireLogin('feed')) return;
+  $app.innerHTML = `<div class="card center muted">Loading your feed…</div>`;
+  try {
+    const data = await api('/api/moments/moments_check', { page: feedPage, limit: 10 });
+    const list = data.list || [];
+    $app.innerHTML =
+      (list.length ? list.map((m) => momentCard(m)).join('') : `<div class="card center muted">No posts yet.</div>`) +
+      `<div class="pager">
+         ${feedPage > 1 ? `<button class="ghost" id="pgPrev">← Newer</button>` : ''}
+         <span class="muted small"> Page ${feedPage} · ${data.total ?? ''} posts </span>
+         <button class="ghost" id="pgNext">Older →</button>
+       </div>`;
+    const prev = document.getElementById('pgPrev'), next = document.getElementById('pgNext');
+    if (prev) prev.onclick = () => { feedPage--; viewFeed(); };
+    if (next) next.onclick = () => { feedPage++; viewFeed(); };
+  } catch (e) { showError(e); }
+}
+
+async function viewSquare() {
+  setNav('square');
+  if (requireLogin('Square')) return;
+  $app.innerHTML = `<div class="card center muted">Loading the Square…</div>`;
+  try {
+    const data = await api('/api/square/get_square_list', { limit: 15 });
+    const list = Array.isArray(data) ? data : (data.list || []);
+    $app.innerHTML = list.length ? list.map((n) => {
+      const s = n.sender || {};
+      return `<article class="card">
+        <div class="post-head">
+          ${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : ''}
+          <div><span class="name">${esc(s.nickname || 'EETime user')}</span>
+          ${n.category && n.category.name ? `<span class="tag">${esc(n.category.name)}</span>` : ''}
+          <div class="small muted">${fmtTime(n.create_time)}</div></div>
+        </div>
+        ${placeHtml(n.locations)}
+        <div class="post-text">${esc(n.describe || '')}</div>
+        ${mediaHtml(n.images)}
+        <div class="counts"><span>❤️ ${n.like_count ?? 0}</span><span>💬 ${n.comments_count ?? 0}</span><span>⭐ ${n.collection_count ?? 0}</span></div>
+      </article>`;
+    }).join('') : `<div class="card center muted">No Square posts yet.</div>`;
+  } catch (e) { showError(e); }
+}
+
+async function viewCheckins() {
+  setNav('checkins');
+  if (requireLogin('check-ins')) return;
+  $app.innerHTML = `<div class="card center muted">Loading your profile…</div>`;
+  try {
+    const me = await api('/api/user/mine', {});
+    let html = `<div class="card"><div class="profile-head">
+      ${me.avatar ? `<img src="${esc(me.avatar)}" alt="">` : ''}
+      <div>
+        <h2 style="margin:0">${esc(me.nickname || '')}</h2>
+        <div class="muted small">${esc(me.signature || '')}</div>
+        <div class="small">👥 ${me.friends_count ?? 0} friends</div>
+      </div></div></div>
+      <h3 style="margin:16px 0 6px">📍 Check-in history</h3>`;
+    const months = await api('/api/user/my_moment', { type: 'clock_in', page: 1, limit: 3 });
+    if (Array.isArray(months) && months.length) {
+      for (const mo of months) {
+        const days = (mo.list || []).filter((d) => (d.list || []).length);
+        if (!days.length) continue;
+        html += `<div class="month-title">${esc(mo.year)}-${esc(mo.month)}</div>`;
+        for (const d of days) {
+          const dayLabel = d.start ? new Date(Number(d.start) * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', weekday: 'short' }) : '';
+          html += `<div class="day-title">${esc(dayLabel)}</div>` + d.list.map((m) => momentCard(m)).join('');
+        }
+      }
+    } else {
+      html += `<div class="card center muted">No check-ins in the last 3 months.</div>`;
+    }
+    $app.innerHTML = html;
+  } catch (e) { showError(e); }
+}
+
+async function viewGoals() {
+  setNav('goals');
+  if (requireLogin('goals')) return;
+  const year = new Date().getFullYear();
+  $app.innerHTML = `<div class="card center muted">Loading your ${year} goals…</div>`;
+  try {
+    const data = await api('/api/goals/list', { year });
+    const list = data.list || [];
+    const label = { trip: '✈️ Trips', restaurant: '🍽 Restaurants', country: '🌍 Countries', monthly: '📅 Monthly check-ins' };
+    $app.innerHTML = `<h3 style="margin:4px 0 12px">🎯 My ${year} goals</h3>` +
+      (list.length ? list.map((g) => {
+        const pct = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;
+        return `<div class="card goal ${g.done ? 'done' : ''}">
+          <div style="flex:1"><strong>${esc(g.title || label[g.type] || g.type)}</strong>
+          <div class="small muted">${g.current} / ${g.target}${g.done ? ' · ✅ Done' : ''}</div></div>
+          <div class="bar"><div style="width:${pct}%"></div></div>
+          <span class="small">${pct}%</span>
+        </div>`;
+      }).join('') : `<div class="card center muted">No goals set for ${year} yet — set them in the app.</div>`);
+  } catch (e) { showError(e); }
+}
+
+/* Public share page — no login required (backend: comments_info is token-optional). */
+async function viewShare(id) {
+  setNav('');
+  $app.innerHTML = `<div class="card center muted">Loading this post…</div>`;
+  try {
+    const m = await api('/api/moments/comments_info', { moments_id: Number(id) }, { auth: false });
+    document.title = (m.describe ? m.describe.slice(0, 60) + ' · ' : '') + 'EETime';
+    $app.innerHTML = `
+      <div class="appbanner">
+        <div class="grow"><strong>See more on EETime</strong><br>
+        <span class="small">Record life, share what matters, earn rewards.</span></div>
+        <button class="btn" id="openAppBtn">Open in EETime app</button>
+        <a class="btn store" href="${APP_STORE_URL}" target="_blank" rel="noopener">App Store</a>
+        <a class="btn store" href="${PLAY_URL}" target="_blank" rel="noopener">Google Play</a>
+      </div>
+      ${momentCard(m, { single: true })}
+      ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}`;
+    document.getElementById('openAppBtn').onclick = () => {
+      const start = Date.now();
+      window.location.href = APP_SCHEME + 'share?id=' + encodeURIComponent(id);
+      setTimeout(() => { if (Date.now() - start < 2500 && !document.hidden) window.open(APP_STORE_URL, '_blank'); }, 1200);
+    };
+  } catch (e) {
+    $app.innerHTML = `<div class="card center"><h2>Couldn't load this post</h2>
+      <p class="muted">${esc(e.message)}</p>
+      <p class="muted small">The post may have been removed, or it isn't public.</p>
+      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>`;
+  }
+}
+
+/* ---------- router ---------- */
+function route() {
+  const hash = location.hash || '#/feed';
+  const shareMatch = hash.match(/^#\/p\/(\d+)/);
+  if (shareMatch) return viewShare(shareMatch[1]);
+  if (hash.startsWith('#/login')) return viewLogin();
+  if (hash.startsWith('#/square')) return viewSquare();
+  if (hash.startsWith('#/checkins')) return viewCheckins();
+  if (hash.startsWith('#/goals')) return viewGoals();
+  return viewFeed();
+}
+window.addEventListener('hashchange', route);
+renderUserBox();
+route();
