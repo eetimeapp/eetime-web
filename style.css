@@ -185,8 +185,17 @@ button.small-btn, .small-btn { padding: 6px 14px; font-size: 13px; }
 .grow-head { flex: 1; min-width: 0; }
 button.toggle-on { background: #f3c96b; border-color: #f3c96b; }
 
-/* Share page guest intro ("New to EETime?") */
-.guest-intro h2 { margin: 2px 0 8px; font-size: 20px; }
+/* Share page guest intro ("New to EETime?") — dark theme (user, 2026-12-05) */
+.guest-intro {
+  background: #1c1a15; color: #f3efe4;
+  border: 1px solid #3a3527;
+  box-shadow: 0 2px 10px rgba(20, 16, 4, .35);
+}
+.guest-intro h2 { margin: 2px 0 8px; font-size: 20px; color: #f3c96b; }
+.guest-intro .muted { color: #b8b09a; }
+.guest-intro strong { color: #fff8e6; }
+.guest-intro .btn.ghost { background: transparent; border-color: #6b6249; color: #f3efe4; }
+.guest-intro a { color: #f3c96b; }
 .gi-lead { line-height: 1.55; margin: 0 0 14px; }
 .gi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 18px; }
 .gi-item { display: flex; gap: 12px; align-items: center; }
