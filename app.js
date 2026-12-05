@@ -416,27 +416,94 @@ async function viewLogin() {
 /* ---------- Guest landing (not logged in) ----------
    Design follows the approved artifact "EETime 網頁版：首次訪客介紹頁設計":
    light-blue page, white rounded cards, navy headings, bright blue actions,
-   blue gradient CTA panels. The artifact's phone mockup is replaced by the
-   real login card (hero right column) so guests can sign in right there.
+   blue gradient CTA panels. The hero right column carries a CSS phone
+   mockup (chat bubbles + a sample check-in card) above the real login card,
+   so guests can sign in right there.
    Sample/example copy is global / US-first only (standing rule).
    Honest note: the feed API needs a login token, so there is no fake public
    feed — "Browse the feed" points guests to the login card, and the one
    genuinely public surface (a shared post) is linked as an example. */
+/* The company's own 3D icons, as published on the Wix homepage
+   (static.wixstatic.com) — all URLs curl-verified 200 image/png. */
+const WIX3D = 'https://static.wixstatic.com/media/48a55e_';
+const WIX3D_Q = '~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/';
+const ICON3D = {
+  globe: WIX3D + '7463710de40c4d85823720c1329e9308' + WIX3D_Q + '3d_globe.png',
+  target: WIX3D + '19f9a5e8804d4aad88539d9d414e9d27' + WIX3D_Q + '3d_target.png',
+  scroll: WIX3D + '5ad5682f5da34a6ba22a81da81d6449a' + WIX3D_Q + '3d_scroll.png',
+  coins: WIX3D + '4241418a2a394332bd10cdf24592f965' + WIX3D_Q + '3d_coins.png',
+  friends: WIX3D + '61bcae8e5bf4443e9fa85f29ac089c4c' + WIX3D_Q + '3d_friends.png',
+  gift: WIX3D + 'b0f2bcd8fed548ab9181ad08d079edb0' + WIX3D_Q + '3d_gift.png',
+  shop: WIX3D + '1dccf84262d74f5ba0683c0801271d15' + WIX3D_Q + '3d_shop.png',
+};
+const icon3dImg = (src, alt, cls) => `<img class="${cls}" src="${src}" alt="${alt}" loading="lazy" onerror="this.style.display='none'">`;
+
 function featureCardsHtml() {
   const items = [
-    ['Check in, anywhere', 'Check in at real places — restaurants, parks, cities — and tell the world what it was like.'],
-    ['Share journeys &amp; tips', 'Turn a day out, a trip or a great find into a post or journey others can follow.'],
-    ['Chat privately', 'Message friends one-to-one, plan meetups and share finds — without a public feed.'],
-    ['Earn points &amp; levels', 'Every check-in, journey and tip earns points. Level up as you explore more.'],
+    [ICON3D.target, 'Target icon', 'Check in, anywhere', 'Check in at real places — restaurants, parks, cities — and tell the world what it was like.'],
+    [ICON3D.scroll, 'Scroll icon', 'Share journeys &amp; tips', 'Turn a day out, a trip or a great find into a post or journey others can follow.'],
+    [ICON3D.friends, 'Friends icon', 'Chat privately', 'Message friends one-to-one, plan meetups and share finds — without a public feed.'],
+    [ICON3D.coins, 'Coins icon', 'Earn points &amp; levels', 'Every check-in, journey and tip earns points. Level up as you explore more.'],
   ];
-  return `<div class="feat-grid">${items.map(([t, d], i) => `
-    <div class="card feat-card"><span class="feat-num">${i + 1}</span>
+  return `<div class="feat-grid">${items.map(([icon, alt, t, d], i) => `
+    <div class="card feat-card">
+      <div class="feat-visual">${icon3dImg(icon, alt, 'feat-icon')}<span class="feat-num">${i + 1}</span></div>
       <div><strong>${t}</strong><p class="muted">${d}</p></div></div>`).join('')}
   </div>`;
+}
+
+/* Hero phone mockup — pure HTML/CSS, modelled on the artifact: a chat
+   thread ending in a sample check-in card (New York per the standing
+   global / US-first sample-copy rule). Decorative only. */
+function phoneMockHtml() {
+  return `
+    <div class="phone-mock" aria-hidden="true">
+      <div class="phone-notch"></div>
+      <div class="phone-head">Chat · Lv.1 Acquaintance</div>
+      <div class="bubble bubble-in">Lunch at the food market?</div>
+      <div class="bubble bubble-out">Yes! Check-in time</div>
+      <div class="phone-checkin">
+        <strong>Check-in · New York</strong>
+        <p>Street food, 3 friends, 1 great evening.</p>
+        <span class="blue">+ points earned</span>
+      </div>
+    </div>`;
+}
+
+/* Community examples — SAMPLE design cards only (honestly labelled as
+   examples): stock photos from Unsplash (URLs curl-verified 200
+   image/jpeg), no real EETime users, names, avatars or in-app photos. */
+const SAMPLE_PHOTOS = {
+  santorini: 'https://images.unsplash.com/photo-1613395877344-13d4a8e0d49e?q=80&w=800&auto=format&fit=crop',
+  food: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?q=80&w=800&auto=format&fit=crop',
+  coffee: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?q=80&w=800&auto=format&fit=crop',
+};
+function communityHtml() {
+  const cards = [
+    [SAMPLE_PHOTOS.santorini, 'Santorini, Greece — blue domes above the sea', 'A weekend in Santorini', 'Journey · Santorini, Greece', '128 likes · 24 comments'],
+    [SAMPLE_PHOTOS.food, 'Street food being grilled at a food market', 'New York food tour', 'Food tour · New York', '96 likes · 18 comments'],
+    [SAMPLE_PHOTOS.coffee, 'A cup of coffee on a café table', 'My everyday coffee spot', 'Check-in · London', '57 likes · 9 comments'],
+  ];
+  return `
+  <section class="landing-section">
+    <h2>See what people are sharing</h2>
+    <p class="muted center-sub">Real-life moments, journeys and useful finds — recorded on EETime every day.</p>
+    <div class="comm-grid">${cards.map(([src, alt, t, place, counts]) => `
+      <div class="card comm-card">
+        <img class="comm-photo" src="${src}" alt="${alt}" loading="lazy" onerror="this.style.display='none'">
+        <div class="comm-body"><strong>${t}</strong>
+          <p class="muted small">${place}</p>
+          <div class="counts"><span>${counts}</span></div>
+        </div>
+      </div>`).join('')}
+    </div>
+    <p class="small muted center-sub" style="margin-top:12px">Examples shown for illustration — sample photos from Unsplash.</p>
+  </section>`;
 }
 function guestHomeHtml() {
   return `
   <section class="hero">
+    <img class="hero-globe" src="${ICON3D.globe}" alt="" aria-hidden="true" loading="lazy" onerror="this.style.display='none'">
     <div class="hero-text">
       <span class="pill-label">Check-ins · Journeys · Chat · Rewards</span>
       <h1>Record real life. Share what matters. <span class="blue">Earn rewards.</span></h1>
@@ -455,7 +522,10 @@ function guestHomeHtml() {
         <p class="muted">Street food, 3 friends, 1 great evening. <span class="blue">+ points earned</span></p>
       </div>
     </div>
-    <div class="card login-card" id="guestLoginCard">${loginFormHtml()}</div>
+    <div class="hero-side">
+      ${phoneMockHtml()}
+      <div class="card login-card" id="guestLoginCard">${loginFormHtml()}</div>
+    </div>
   </section>
 
   <section class="landing-section">
@@ -489,6 +559,8 @@ function guestHomeHtml() {
     <p><a class="btn ghost" href="https://www.uwayy.com" target="_blank" rel="noopener">Visit Uwayy</a></p>
   </section>
 
+  ${communityHtml()}
+
   <section class="landing-section">
     <h2>Frequently asked questions</h2>
     <div class="card faq-card">
@@ -502,6 +574,7 @@ function guestHomeHtml() {
   </section>
 
   <section class="cta-gradient">
+    <img class="cta-globe" src="${ICON3D.globe}" alt="" aria-hidden="true" loading="lazy" onerror="this.style.display='none'">
     <h2>Ready to record your next moment?</h2>
     <p>Join EETime — check in, share, chat and earn, all in one place.</p>
     <p>
@@ -1084,12 +1157,14 @@ async function viewGoals() {
 }
 
 /* Share-page guest panel — artifact artboard 2: a sticky blue-gradient
-   "New to EETime?" panel beside the post on desktop, stacked below on mobile.
-   The four feature cards (featureCardsHtml, numbered blue squares per the
-   artifact) sit under the post/panel area. */
+   "New to EETime?" panel beside the post on desktop, stacked below on mobile,
+   with the company's 3D globe as a soft decoration. The four feature cards
+   (featureCardsHtml: company 3D icons + numbered blue squares) sit under the
+   post/panel area. */
 function guestPanelHtml() {
   return `
   <aside class="guest-panel">
+    <img class="panel-globe" src="${ICON3D.globe}" alt="" aria-hidden="true" loading="lazy" onerror="this.style.display='none'">
     <p class="panel-kicker">New to EETime?</p>
     <h2>Record real life. Share it. Earn rewards.</h2>
     <p>Check-ins, journeys, travel tips and chat with friends, all in one app.
