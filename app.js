@@ -1,4 +1,4 @@
-/* EETime Web — Phase 1 prototype.
+/* EETime Web — Phase 2 (Phase 1 + posting, comments, emoji reactions).
    Talks to the real app API exactly the way the mobile app does:
    POST <base>/api/<controller>/<action>, params as a JSON string in the
    form field "data", login token in the "token" header.
@@ -151,9 +151,15 @@ function placeHtml(loc) {
   const name = loc.name || loc.title || loc.address || '';
   return name ? `<span class="place">📍 ${esc(name)}</span>` : '';
 }
+function myReactionImg(m) {
+  const e = m.my_emoticon && m.my_emoticon.emoji;
+  return (e && (e.image_text || e.gif_text)) || '';
+}
 function momentCard(m, { single = false } = {}) {
   const u = m.user || {};
-  return `<article class="card">
+  const loggedIn = !!store.token;
+  const rImg = myReactionImg(m);
+  return `<article class="card" data-post="${m.id}">
     <div class="post-head">
       ${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}
       <div>
@@ -166,12 +172,162 @@ function momentCard(m, { single = false } = {}) {
     <div class="post-text">${esc(m.describe || '')}</div>
     ${mediaHtml(m.images, single)}
     <div class="counts">
-      <span>💛 ${m.emoji_reactions_count ?? 0}</span>
-      <span>💬 ${m.comment_count ?? 0}</span>
+      <span class="reaction-display">${rImg ? `<img class="reaction-img" src="${esc(rImg)}" alt="">` : '💛'} <span class="reaction-count">${m.emoji_reactions_count ?? 0}</span></span>
+      <span>💬 <span class="comment-count">${m.comment_count ?? 0}</span></span>
       <span>↗ ${m.share_records_count ?? 0}</span>
       <a href="#/p/${m.id}">Open / share</a>
     </div>
+    ${loggedIn ? `<div class="post-actions">
+      <button type="button" class="ghost small-btn" data-action="react">💛 React</button>
+      <button type="button" class="ghost small-btn" data-action="toggle-comments">💬 Comments</button>
+    </div>
+    <div class="emoji-picker hidden"></div>
+    <div class="comments-box hidden">
+      <div class="comments-list"><p class="small muted">Loading comments…</p></div>
+      <form class="comment-form">
+        <input type="text" class="comment-input" placeholder="Write a comment…" maxlength="500" autocomplete="off">
+        <button type="submit" class="small-btn">Post</button>
+      </form>
+      <div class="comment-err"></div>
+    </div>` : ''}
   </article>`;
+}
+
+/* ---------- Phase 2: reactions + comments ---------- */
+/* Verified against MomentsController source (see API-MAP.md §9):
+   - React:  POST /api/moments/addEmojiReaction {target_type:'moment', target_id, emoji_id}
+             (sending the same emoji again toggles it off server-side;
+              returns {points, emoji_count, image_text, is_add})
+   - Emoji list: POST /api/moments/get_emoji_list {} → [{id, image_text, gif_text, ...}]
+   - Comment list: POST /api/moments/getCommentTree {moments_id, pid:0, limit}
+             (NOTE: moments/comments_list is NOT a comment list — it is a moments
+              list variant requiring type=wechat_moments|clock_in|find.)
+   - Add comment: POST /api/moments/addComment {moments_id, content, pid?}
+             (pid = reply target; content or images required) */
+let emojiListCache = null;
+async function loadEmojiList() {
+  if (emojiListCache) return emojiListCache;
+  const data = await api('/api/moments/get_emoji_list', {});
+  emojiListCache = Array.isArray(data) ? data : (data.list || []);
+  return emojiListCache;
+}
+function commentHtml(c, depth = 0) {
+  const cu = c.user || {};
+  const kids = Array.isArray(c.children) ? c.children : [];
+  return `<div class="comment${depth ? ' comment-nested' : ''}">
+    <div class="comment-main">
+      ${cu.avatar ? `<img src="${esc(cu.avatar)}" alt="">` : ''}
+      <div class="comment-body">
+        <span class="name">${esc(cu.nickname || 'EETime user')}</span>
+        ${c.to_user && c.to_user.nickname ? `<span class="small muted"> → ${esc(c.to_user.nickname)}</span>` : ''}
+        <div class="comment-text">${esc(c.content || '')}</div>
+        ${c.images ? mediaHtml(c.images) : ''}
+        <div class="small muted">${esc(c.create_time_text || fmtTime(c.create_time))}${(c.emoji_reactions_count ?? 0) ? ` · 💛 ${c.emoji_reactions_count}` : ''}
+          <button type="button" class="link-btn" data-action="reply" data-cid="${c.id}" data-cname="${esc(cu.nickname || '')}">Reply</button>
+        </div>
+      </div>
+    </div>
+    ${depth < 3 ? kids.map((k) => commentHtml(k, depth + 1)).join('') : ''}
+  </div>`;
+}
+async function loadComments(card, momentsId) {
+  const listBox = card.querySelector('.comments-list');
+  try {
+    const data = await api('/api/moments/getCommentTree', { moments_id: Number(momentsId), pid: 0, limit: 20 });
+    const list = Array.isArray(data) ? data : (data.list || []);
+    listBox.innerHTML = list.length ? list.map((c) => commentHtml(c)).join('') : `<p class="small muted">No comments yet — be the first.</p>`;
+    bindCommentButtons(card, momentsId);
+  } catch (e) {
+    listBox.innerHTML = `<p class="small muted">Couldn't load comments: ${esc(e.message)}</p>`;
+  }
+}
+function bindCommentButtons(card, momentsId) {
+  card.querySelectorAll('[data-action="reply"]').forEach((btn) => {
+    btn.onclick = () => {
+      const form = card.querySelector('.comment-form');
+      form.dataset.pid = btn.dataset.cid;
+      const input = form.querySelector('.comment-input');
+      input.placeholder = 'Reply to ' + (btn.dataset.cname || '…') + ' (clear field & reselect to cancel)';
+      input.focus();
+    };
+  });
+}
+function bindPostInteractions(root) {
+  root.querySelectorAll('article[data-post]').forEach((card) => {
+    const momentsId = card.dataset.post;
+    const reactBtn = card.querySelector('[data-action="react"]');
+    const toggleBtn = card.querySelector('[data-action="toggle-comments"]');
+    if (toggleBtn) {
+      toggleBtn.onclick = () => {
+        const box = card.querySelector('.comments-box');
+        const opening = box.classList.contains('hidden');
+        box.classList.toggle('hidden');
+        if (opening) loadComments(card, momentsId);
+      };
+    }
+    if (reactBtn) {
+      reactBtn.onclick = async () => {
+        const picker = card.querySelector('.emoji-picker');
+        if (!picker.classList.contains('hidden')) { picker.classList.add('hidden'); return; }
+        picker.innerHTML = `<span class="small muted">Loading…</span>`;
+        picker.classList.remove('hidden');
+        try {
+          const emojis = await loadEmojiList();
+          if (!emojis.length) { picker.innerHTML = `<span class="small muted">No reactions available.</span>`; return; }
+          picker.innerHTML = emojis.map((e) => {
+            const img = e.image_text || e.gif_text || '';
+            return `<button type="button" class="emoji-btn" data-emoji="${e.id}" title="${esc(e.name || '')}">${img ? `<img src="${esc(img)}" alt="${esc(e.name || 'emoji')}">` : '💛'}</button>`;
+          }).join('');
+          picker.querySelectorAll('[data-emoji]').forEach((b) => {
+            b.onclick = async () => {
+              b.disabled = true;
+              try {
+                const r = await api('/api/moments/addEmojiReaction', {
+                  target_type: 'moment', target_id: Number(momentsId), emoji_id: Number(b.dataset.emoji),
+                });
+                card.querySelector('.reaction-count').textContent = r.emoji_count ?? 0;
+                const disp = card.querySelector('.reaction-display');
+                if (r.is_add && r.image_text) {
+                  disp.innerHTML = `<img class="reaction-img" src="${esc(r.image_text)}" alt=""> <span class="reaction-count">${r.emoji_count ?? 0}</span>`;
+                } else if (!r.is_add) {
+                  disp.innerHTML = `💛 <span class="reaction-count">${r.emoji_count ?? 0}</span>`;
+                }
+                picker.classList.add('hidden');
+              } catch (e) { showError(e); }
+            };
+          });
+        } catch (e) {
+          picker.innerHTML = `<span class="small muted">Couldn't load reactions: ${esc(e.message)}</span>`;
+        }
+      };
+    }
+    const form = card.querySelector('.comment-form');
+    if (form) {
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const input = form.querySelector('.comment-input');
+        const errBox = card.querySelector('.comment-err');
+        const content = input.value.trim();
+        if (!content) return;
+        const btn = form.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          const params = { moments_id: Number(momentsId), content };
+          if (form.dataset.pid) params.pid = Number(form.dataset.pid);
+          await api('/api/moments/addComment', params);
+          input.value = '';
+          delete form.dataset.pid;
+          input.placeholder = 'Write a comment…';
+          errBox.innerHTML = '';
+          const cc = card.querySelector('.comment-count');
+          if (cc) cc.textContent = (parseInt(cc.textContent, 10) || 0) + 1;
+          loadComments(card, momentsId);
+        } catch (e) {
+          errBox.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+        } finally { btn.disabled = false; }
+      };
+    }
+  });
 }
 function requireLogin(viewName) {
   if (store.token) return false;
@@ -237,6 +393,63 @@ async function viewLogin() {
   initGoogleLogin();
 }
 
+/* Post composer — POST /api/moments/pub_moments (verified in MomentsController):
+   required: describe, visibility (1 public · 2 friends only · 5 only me;
+   3/4 need visibility_ids so they are not offered here).
+   Photo upload is NOT wired: the backend has no HTTP upload endpoint — the app
+   uploads straight to Aliyun OSS from the client (see API-MAP.md §9). */
+function composerHtml() {
+  const u = store.user || {};
+  return `<form class="card composer" id="composerForm">
+    <div class="post-head">
+      ${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}
+      <div><span class="name">${esc(u.nickname || 'You')}</span>
+      <div class="small muted">Share a moment</div></div>
+    </div>
+    <textarea id="composerText" rows="3" placeholder="What's happening in your real life?" maxlength="2000"></textarea>
+    <div id="composerErr"></div>
+    <div class="composer-row">
+      <label class="small muted">Who can see this
+        <select id="composerVisibility">
+          <option value="1">🌍 Public</option>
+          <option value="2">👥 Friends only</option>
+          <option value="5">🔒 Only me</option>
+        </select>
+      </label>
+      <span class="small muted">Photos: post from the app for now</span>
+      <button type="submit" id="composerBtn">Post</button>
+    </div>
+  </form>`;
+}
+function bindComposer() {
+  const form = document.getElementById('composerForm');
+  if (!form) return;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const errBox = document.getElementById('composerErr');
+    const text = document.getElementById('composerText').value.trim();
+    if (!text) { errBox.innerHTML = `<div class="error">Write something first.</div>`; return; }
+    const btn = document.getElementById('composerBtn');
+    btn.disabled = true; btn.textContent = 'Posting…';
+    try {
+      const data = await api('/api/moments/pub_moments', {
+        describe: text,
+        visibility: Number(document.getElementById('composerVisibility').value),
+        images: '',
+      });
+      feedPage = 1;
+      await viewFeed();
+      const note = document.createElement('div');
+      note.className = 'notice center';
+      note.textContent = data && data.points ? `Posted! +${data.points} points 🎉` : 'Posted! 🎉';
+      $app.prepend(note);
+    } catch (e) {
+      errBox.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+      btn.disabled = false; btn.textContent = 'Post';
+    }
+  };
+}
+
 let feedPage = 1;
 async function viewFeed() {
   setNav('feed');
@@ -246,12 +459,15 @@ async function viewFeed() {
     const data = await api('/api/moments/moments_check', { page: feedPage, limit: 10 });
     const list = data.list || [];
     $app.innerHTML =
+      (feedPage === 1 ? composerHtml() : '') +
       (list.length ? list.map((m) => momentCard(m)).join('') : `<div class="card center muted">No posts yet.</div>`) +
       `<div class="pager">
          ${feedPage > 1 ? `<button class="ghost" id="pgPrev">← Newer</button>` : ''}
          <span class="muted small"> Page ${feedPage} · ${data.total ?? ''} posts </span>
          <button class="ghost" id="pgNext">Older →</button>
        </div>`;
+    bindComposer();
+    bindPostInteractions($app);
     const prev = document.getElementById('pgPrev'), next = document.getElementById('pgNext');
     if (prev) prev.onclick = () => { feedPage--; viewFeed(); };
     if (next) next.onclick = () => { feedPage++; viewFeed(); };
@@ -312,6 +528,7 @@ async function viewCheckins() {
       html += `<div class="card center muted">No check-ins in the last 3 months.</div>`;
     }
     $app.innerHTML = html;
+    bindPostInteractions($app);
   } catch (e) { showError(e); }
 }
 
@@ -354,6 +571,7 @@ async function viewShare(id) {
       </div>
       ${momentCard(m, { single: true })}
       ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}`;
+    bindPostInteractions($app);
     document.getElementById('openAppBtn').onclick = () => {
       const start = Date.now();
       window.location.href = APP_SCHEME + 'share?id=' + encodeURIComponent(id);

@@ -1,4 +1,4 @@
-/* EETime Web — Phase 1 prototype. Clean, light, rounded cards (user's chosen style). */
+/* EETime Web — Phase 2. Clean, light, rounded cards (user's chosen style). */
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -85,3 +85,41 @@ form.login input {
 .appbanner .btn { background: #f3c96b; }
 .appbanner .btn.store { background: #fff; }
 .pager { text-align: center; margin: 16px 0; }
+
+/* Phase 2: composer, reactions, comments */
+.hidden { display: none !important; }
+.composer textarea {
+  width: 100%; padding: 11px 13px; border: 1px solid #ddd3ba; border-radius: 12px;
+  font-size: 15px; font-family: inherit; resize: vertical; background: #fffdf8;
+}
+.composer-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.composer-row label { display: flex; align-items: center; gap: 6px; }
+.composer-row select {
+  padding: 7px 10px; border: 1px solid #ddd3ba; border-radius: 999px; font-size: 13px; background: #fff;
+}
+.composer-row button { margin-left: auto; }
+.post-actions { display: flex; gap: 8px; margin-top: 10px; }
+button.small-btn, .small-btn { padding: 6px 14px; font-size: 13px; }
+.reaction-img { width: 18px; height: 18px; object-fit: contain; vertical-align: -3px; }
+.emoji-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.emoji-btn {
+  background: #fff; border: 1px solid #eadfc8; border-radius: 12px; padding: 5px;
+  width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px;
+}
+.emoji-btn img { width: 30px; height: 30px; object-fit: contain; }
+.comments-box { margin-top: 12px; border-top: 1px solid #f1ead9; padding-top: 10px; }
+.comment { margin: 8px 0; }
+.comment-nested { margin-left: 34px; }
+.comment-main { display: flex; gap: 8px; }
+.comment-main img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #eee; flex: none; }
+.comment-body { background: #fbf8f1; border-radius: 12px; padding: 7px 11px; flex: 1; }
+.comment-body .name { font-weight: 700; font-size: 13px; }
+.comment-text { white-space: pre-wrap; line-height: 1.45; font-size: 14px; }
+.link-btn {
+  background: none; border: 0; color: #b8860b; font-weight: 600; font-size: 12px;
+  padding: 0 0 0 8px; cursor: pointer; display: inline;
+}
+.comment-form { display: flex; gap: 8px; margin-top: 10px; }
+.comment-form input {
+  flex: 1; padding: 9px 12px; border: 1px solid #ddd3ba; border-radius: 999px; font-size: 14px;
+}
