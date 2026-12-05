@@ -957,6 +957,40 @@ async function viewGoals() {
   } catch (e) { showError(e); }
 }
 
+/* Guest intro block — share page only. Icons are the company's own 3D icons,
+   as published on the Wix homepage (static.wixstatic.com). */
+const GI_ICONS = {
+  checkins: 'https://static.wixstatic.com/media/48a55e_7463710de40c4d85823720c1329e9308~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_globe.png',
+  square: 'https://static.wixstatic.com/media/48a55e_5ad5682f5da34a6ba22a81da81d6449a~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_scroll.png',
+  points: 'https://static.wixstatic.com/media/48a55e_4241418a2a394332bd10cdf24592f965~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_coins.png',
+  uwayy: 'https://static.wixstatic.com/media/48a55e_1dccf84262d74f5ba0683c0801271d15~mv2.png/v1/fill/w_250,h_250,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/3d_shop.png'
+};
+function guestIntroHtml() {
+  const item = (icon, alt, title, line) => `
+      <div class="gi-item">
+        <img class="gi-icon" src="${icon}" alt="${alt}" loading="lazy" onerror="this.style.display='none'">
+        <div><strong>${title}</strong><br><span class="muted small">${line}</span></div>
+      </div>`;
+  return `
+  <section class="card guest-intro">
+    <h2>New to EETime?</h2>
+    <p class="muted gi-lead">EETime is a global platform for recording real life — check-ins,
+      journeys, travel and useful knowledge shared by people everywhere. Together with Uwayy,
+      our global commerce platform, the discoveries you make in real life can turn into shopping, too.</p>
+    <div class="gi-grid">
+      ${item(GI_ICONS.checkins, 'Globe icon', 'Real Life Check-ins', 'Record the places and moments of your real life.')}
+      ${item(GI_ICONS.square, 'Scroll icon', 'Square', 'Useful everyday knowledge and experiences, shared by people around the world.')}
+      ${item(GI_ICONS.points, 'Coins icon', 'Points &amp; Rewards', 'Earn points as you record and share.')}
+      ${item(GI_ICONS.uwayy, 'Shop icon', 'EETime × Uwayy', 'Turn your everyday discoveries into shopping on Uwayy, our global commerce platform.')}
+    </div>
+    <div class="gi-cta">
+      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download on the App Store</a>
+      <a class="btn ghost" href="${PLAY_URL}" target="_blank" rel="noopener">Get it on Google Play</a>
+      <p class="small muted"><a href="https://www.eetimeapp.com" target="_blank" rel="noopener">Learn more at eetimeapp.com</a></p>
+    </div>
+  </section>`;
+}
+
 /* Public share page — no login required (backend: comments_info is token-optional). */
 async function viewShare(id) {
   setNav('');
@@ -973,7 +1007,8 @@ async function viewShare(id) {
         <a class="btn store" href="${PLAY_URL}" target="_blank" rel="noopener">Google Play</a>
       </div>
       ${momentCard(m, { single: true })}
-      ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}`;
+      ${store.token ? '' : `<div class="notice center">Want to comment or react? <a href="#/login"><strong>Log in</strong></a> — the web version uses your app account.</div>`}
+      ${guestIntroHtml()}`;
     bindPostInteractions($app);
     document.getElementById('openAppBtn').onclick = () => {
       const start = Date.now();
@@ -984,7 +1019,8 @@ async function viewShare(id) {
     $app.innerHTML = `<div class="card center"><h2>Couldn't load this post</h2>
       <p class="muted">${esc(e.message)}</p>
       <p class="muted small">The post may have been removed, or it isn't public.</p>
-      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>`;
+      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>
+      ${guestIntroHtml()}`;
   }
 }
 
