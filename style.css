@@ -60,6 +60,11 @@ form.login input {
   width: 100%; padding: 11px 13px; border: 1px solid #ddd3ba; border-radius: 12px; font-size: 15px;
 }
 .error { background: #fdecec; color: #a33; border-radius: 12px; padding: 10px 13px; font-size: 14px; margin: 12px 0; }
+
+.divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: #8a8271; font-size: 13px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: #eadfc8; }
+#googleLoginArea { display: flex; justify-content: center; min-height: 40px; }
+.google-note { margin: 8px 0; }
 .notice { background: #fdf3d7; border-radius: 12px; padding: 12px 14px; font-size: 14px; margin-bottom: 14px; }
 
 .profile-head { display: flex; gap: 16px; align-items: center; }

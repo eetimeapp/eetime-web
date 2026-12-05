@@ -11,6 +11,13 @@ const APP_STORE_URL = 'https://apps.apple.com/app/id6468931634';
 const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.chuangsheng.eetime';
 const APP_SCHEME = 'com.chuangsheng.eetime://'; // best-effort; no dedicated scheme/universal link exists in the app yet (see API-MAP.md)
 
+/* Google 登入設定 — Google Sign-In config.
+   必須填入 Google Cloud Console 建立嘅「Web application」OAuth Client ID，
+   先至可以用 Google 登入；留空時登入頁會顯示「尚未設定」提示，其他登入方式不受影響。
+   Fill this with the "Web application" OAuth Client ID from Google Cloud Console.
+   While empty, the login page shows a "not configured" note and email login still works. */
+const GOOGLE_CLIENT_ID = '725577032841-va7962m43ppk28ert0boniagv6kbal75.apps.googleusercontent.com';
+
 const store = {
   get token() { return localStorage.getItem('eetime_token') || ''; },
   set token(v) { v ? localStorage.setItem('eetime_token', v) : localStorage.removeItem('eetime_token'); },
@@ -44,6 +51,79 @@ async function api(path, params = {}, { auth = true } = {}) {
     throw err;
   }
   return json.data;
+}
+
+/* Shared success path for every login method (password + Google):
+   store the token/user exactly the same way and enter the app. */
+function finishLogin(data) {
+  store.token = data.token;
+  store.user = { id: data.id, nickname: data.nickname, avatar: data.avatar };
+  renderUserBox();
+  location.hash = '#/feed';
+}
+
+/* ---------- Google Sign-In (Google Identity Services) ---------- */
+/* Decode a JWT payload client-side. This ONLY reads sub/email/name/picture out of
+   Google's ID token. IMPORTANT: the mobile app stores the Google EMAIL as
+   gmail_openid (Android LoginActivity sends openid = account.getEmail()), so the
+   backend's third_login lookup key is the email, NOT the Google sub. The web
+   version must send the email too, or app-registered accounts will not match. */
+function decodeJwtPayload(jwt) {
+  const part = String(jwt || '').split('.')[1];
+  if (!part) return null;
+  const b64 = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function handleGoogleCredential(response) {
+  const errBox = document.getElementById('loginErr');
+  const showErr = (msg) => { if (errBox) errBox.innerHTML = `<div class="error">${esc(msg)}</div>`; };
+  let profile;
+  try {
+    profile = decodeJwtPayload(response && response.credential);
+  } catch (e) { profile = null; }
+  if (!profile || !profile.email) { showErr('Google 登入失敗：讀唔到 Google 帳號資料，請再試一次。'); return; }
+  // The app registered gmail_openid = the Google email address, so send the email
+  // as openid — this is also why the Google project used does not matter.
+  try {
+    const data = await api('/api/auth/third_login', {
+      account_type: 'gmail',
+      openid: profile.email,
+    }, { auth: false });
+    finishLogin(data);
+  } catch (e) {
+    if (e.code === 251018) {
+      // Server: 尚未注册 — this Google account is not linked to an EETime account yet.
+      showErr('呢個 Google 帳號仲未喺 EETime app 入面綁定。請先用電郵同密碼登入，或者喺 EETime app 入面綁定 Google 帳號之後再試。');
+    } else {
+      showErr(e.message);
+    }
+  }
+}
+
+function initGoogleLogin() {
+  const area = document.getElementById('googleLoginArea');
+  if (!area) return;
+  if (!GOOGLE_CLIENT_ID) {
+    area.innerHTML = `<p class="small muted center google-note">Google 登入尚未設定（管理員尚未設定）</p>`;
+    return;
+  }
+  let tries = 0;
+  const render = () => {
+    if (window.google && google.accounts && google.accounts.id) {
+      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleGoogleCredential });
+      google.accounts.id.renderButton(area, {
+        type: 'standard', theme: 'outline', size: 'large',
+        text: 'signin_with', shape: 'pill', width: 320,
+      });
+    } else if (tries++ < 50) {
+      setTimeout(render, 100); // GSI script loads async — wait for it briefly.
+    } else {
+      area.innerHTML = `<p class="small muted center google-note">Google 登入暫時載入唔到，請重新整理頁面再試。</p>`;
+    }
+  };
+  render();
 }
 
 /* ---------- helpers ---------- */
@@ -134,7 +214,9 @@ async function viewLogin() {
     <label>Password</label>
     <input type="password" id="li_pw" required autocomplete="current-password">
     <p><button type="submit" id="li_btn" style="width:100%">Log in</button></p>
-    <p class="small muted">Phone-number and Apple/Google sign-in exist in the app API but are not wired in this prototype.</p>
+    <div class="divider"><span>或</span></div>
+    <div id="googleLoginArea"></div>
+    <p class="small muted">Phone-number and Apple sign-in exist in the app API but are not wired in this prototype.</p>
   </form>`;
   document.getElementById('loginForm').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -146,15 +228,13 @@ async function viewLogin() {
         email: document.getElementById('li_email').value.trim(),
         password: document.getElementById('li_pw').value,
       }, { auth: false });
-      store.token = data.token;
-      store.user = { id: data.id, nickname: data.nickname, avatar: data.avatar };
-      renderUserBox();
-      location.hash = '#/feed';
+      finishLogin(data);
     } catch (e) {
       document.getElementById('loginErr').innerHTML = `<div class="error">${esc(e.message)}</div>`;
       btn.disabled = false; btn.textContent = 'Log in';
     }
   };
+  initGoogleLogin();
 }
 
 let feedPage = 1;
