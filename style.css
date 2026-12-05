@@ -123,3 +123,26 @@ button.small-btn, .small-btn { padding: 6px 14px; font-size: 13px; }
 .comment-form input {
   flex: 1; padding: 9px 12px; border: 1px solid #ddd3ba; border-radius: 999px; font-size: 14px;
 }
+
+/* Composer photo picker: thumbnails, per-photo upload progress, remove */
+.photo-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-strip:not(:empty) { margin-top: 10px; }
+.photo-thumb { position: relative; width: 78px; height: 78px; flex: none; }
+.photo-thumb img {
+  width: 100%; height: 100%; object-fit: cover; border-radius: 12px; background: #eee; display: block;
+}
+.photo-thumb.is-error img { opacity: .45; }
+.photo-progress {
+  position: absolute; left: 6px; right: 6px; bottom: 6px; height: 5px;
+  background: rgba(38, 36, 31, .35); border-radius: 99px; overflow: hidden;
+}
+.photo-progress i { display: block; height: 100%; background: #f3c96b; border-radius: 99px; }
+.photo-failed {
+  position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
+  font-size: 11px; font-weight: 700; color: #a33;
+}
+.photo-remove {
+  position: absolute; top: -7px; right: -7px; width: 22px; height: 22px;
+  padding: 0; border-radius: 50%; background: #26241f; color: #fff;
+  font-size: 12px; line-height: 22px; text-align: center;
+}

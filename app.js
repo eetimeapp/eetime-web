@@ -1,4 +1,6 @@
-/* EETime Web — Phase 2 (Phase 1 + posting, comments, emoji reactions).
+/* EETime Web — Phase 2 (Phase 1 + posting, comments, emoji reactions;
+   composer photo uploads via backend STS → Aliyun OSS are wired but the
+   /api/upload/sts backend endpoint is prepared, not yet deployed).
    Talks to the real app API exactly the way the mobile app does:
    POST <base>/api/<controller>/<action>, params as a JSON string in the
    form field "data", login token in the "token" header.
@@ -393,11 +395,137 @@ async function viewLogin() {
   initGoogleLogin();
 }
 
-/* Post composer — POST /api/moments/pub_moments (verified in MomentsController):
+/* ---------- Post composer (text + photos) ----------
+   Text: POST /api/moments/pub_moments (verified in MomentsController):
    required: describe, visibility (1 public · 2 friends only · 5 only me;
    3/4 need visibility_ids so they are not offered here).
-   Photo upload is NOT wired: the backend has no HTTP upload endpoint — the app
-   uploads straight to Aliyun OSS from the client (see API-MAP.md §9). */
+   Photos: the backend has no HTTP upload endpoint — the app uploads straight
+   to Aliyun OSS with long-term keys embedded in the client, which a web page
+   must never do. Instead the composer requests short-lived STS credentials
+   from the backend (POST /api/upload/sts → support\AliOss::create_sts;
+   backend change prepared, see ~/workspace/eetime-backend/DEPLOY-UPLOAD.md)
+   and uploads each photo directly to OSS with the official browser SDK,
+   mirroring the app's object keys (iOS: NewEETime/IOS/<uuid>.<ext>,
+   Android root: NewEETime/; web: <key_prefix from STS> = NewEETime/Web/user_<id>/).
+   Public URL = host + '/' + objectKey, the same way the app builds it.
+   Uploaded URLs are submitted in picker order as `images` (CSV) together with
+   `images_sort` — an identity permutation ("0,1,2,…"), which is exactly the
+   per-item display-position format Moments::applyMediaSort expects.
+   If the STS endpoint is unreachable (not deployed yet) or the SDK failed to
+   load, photo picking shows a notice and text-only posting works as before. */
+const COMPOSER_MAX_PHOTOS = 9;
+let composerPhotos = []; // {id, file, preview, status: pending|uploading|done|error, progress 0..1, url}
+let composerSts = null;        // last STS response from /api/upload/sts
+let composerStsPromise = null; // in-flight STS request (dedupes parallel uploads)
+let composerOssClient = null;  // aliyun-oss SDK client built from composerSts
+
+function photoUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+function photoExt(file) {
+  const fromName = (file.name || '').split('.').pop();
+  if (fromName && fromName.length <= 5 && !fromName.includes('/')) return fromName.toLowerCase();
+  const byType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/bmp': 'bmp' };
+  return byType[file.type] || 'jpg';
+}
+
+async function fetchComposerSts(force = false) {
+  if (!force && composerSts) return composerSts;
+  if (!composerStsPromise) {
+    composerStsPromise = api('/api/upload/sts', {})
+      .then((s) => { composerSts = s; composerStsPromise = null; return s; })
+      .catch((e) => { composerStsPromise = null; throw e; });
+  }
+  return composerStsPromise;
+}
+
+async function getComposerOssClient() {
+  if (typeof window.OSS === 'undefined') {
+    throw new Error('Photo upload is unavailable right now (upload library failed to load). You can still post text.');
+  }
+  const sts = await fetchComposerSts();
+  if (!composerOssClient) {
+    composerOssClient = new window.OSS({
+      region: sts.region,
+      bucket: sts.bucket,
+      accessKeyId: sts.access_key_id,
+      accessKeySecret: sts.access_key_secret,
+      stsToken: sts.security_token,
+      secure: true,
+      refreshSTSTokenInterval: 5 * 60 * 1000,
+      refreshSTSToken: async () => {
+        const s = await fetchComposerSts(true);
+        return { accessKeyId: s.access_key_id, accessKeySecret: s.access_key_secret, stsToken: s.security_token };
+      },
+    });
+  }
+  return { client: composerOssClient, sts };
+}
+
+function renderComposerPhotos() {
+  const strip = document.getElementById('composerPhotos');
+  if (!strip) return;
+  strip.innerHTML = composerPhotos.map((p) => `
+    <div class="photo-thumb ${p.status === 'error' ? 'is-error' : ''}">
+      <img src="${p.preview}" alt="">
+      ${p.status === 'uploading' || p.status === 'pending'
+        ? `<div class="photo-progress"><i style="width:${Math.round((p.progress || 0) * 100)}%"></i></div>`
+        : ''}
+      ${p.status === 'error' ? `<div class="photo-failed">Failed</div>` : ''}
+      <button type="button" class="photo-remove" data-remove-photo="${p.id}" title="Remove photo">✕</button>
+    </div>`).join('');
+  strip.querySelectorAll('[data-remove-photo]').forEach((b) => {
+    b.onclick = () => removeComposerPhoto(b.getAttribute('data-remove-photo'));
+  });
+  updateComposerPostBtn();
+}
+
+function updateComposerPostBtn() {
+  const btn = document.getElementById('composerBtn');
+  if (!btn || btn.dataset.posting === '1') return;
+  const busy = composerPhotos.some((p) => p.status === 'pending' || p.status === 'uploading');
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Uploading photos…' : 'Post';
+}
+
+function removeComposerPhoto(id) {
+  const i = composerPhotos.findIndex((p) => p.id === id);
+  if (i < 0) return;
+  URL.revokeObjectURL(composerPhotos[i].preview);
+  composerPhotos.splice(i, 1); // an in-flight upload for it finishes server-side but is ignored
+  renderComposerPhotos();
+}
+
+async function uploadComposerPhoto(item) {
+  try {
+    const { client, sts } = await getComposerOssClient();
+    const key = sts.key_prefix + photoUuid() + '.' + photoExt(item.file);
+    item.status = 'uploading';
+    renderComposerPhotos();
+    await client.multipartUpload(key, item.file, {
+      mime: item.file.type || 'image/jpeg',
+      progress: (p) => {
+        item.progress = p;
+        if (composerPhotos.includes(item)) renderComposerPhotos();
+      },
+    });
+    item.url = sts.host + '/' + key;
+    item.status = 'done';
+    item.progress = 1;
+  } catch (e) {
+    item.status = 'error';
+    item.error = e;
+    const msg = document.getElementById('composerPhotoMsg');
+    if (msg) msg.innerHTML = `<div class="error">Photo upload isn't available right now — you can remove the photo and post text instead.</div>`;
+  }
+  if (composerPhotos.includes(item)) renderComposerPhotos();
+  updateComposerPostBtn();
+}
+
 function composerHtml() {
   const u = store.user || {};
   return `<form class="card composer" id="composerForm">
@@ -407,6 +535,8 @@ function composerHtml() {
       <div class="small muted">Share a moment</div></div>
     </div>
     <textarea id="composerText" rows="3" placeholder="What's happening in your real life?" maxlength="2000"></textarea>
+    <div id="composerPhotos" class="photo-strip"></div>
+    <div id="composerPhotoMsg"></div>
     <div id="composerErr"></div>
     <div class="composer-row">
       <label class="small muted">Who can see this
@@ -416,7 +546,8 @@ function composerHtml() {
           <option value="5">🔒 Only me</option>
         </select>
       </label>
-      <span class="small muted">Photos: post from the app for now</span>
+      <button type="button" class="ghost small-btn" id="composerPhotoBtn">📷 Add photos</button>
+      <input type="file" id="composerPhotoInput" accept="image/*" multiple hidden>
       <button type="submit" id="composerBtn">Post</button>
     </div>
   </form>`;
@@ -424,19 +555,62 @@ function composerHtml() {
 function bindComposer() {
   const form = document.getElementById('composerForm');
   if (!form) return;
+  // Fresh composer instance: drop any state left over from a previous render.
+  composerPhotos.forEach((p) => URL.revokeObjectURL(p.preview));
+  composerPhotos = [];
+  renderComposerPhotos();
+
+  const photoBtn = document.getElementById('composerPhotoBtn');
+  const photoInput = document.getElementById('composerPhotoInput');
+  photoBtn.onclick = () => photoInput.click();
+  photoInput.onchange = () => {
+    const msg = document.getElementById('composerPhotoMsg');
+    const files = Array.from(photoInput.files || []).filter((f) => (f.type || '').startsWith('image/'));
+    photoInput.value = '';
+    if (!files.length) return;
+    if (typeof window.OSS === 'undefined') {
+      msg.innerHTML = `<div class="error">Photo upload isn't available right now — you can still post text.</div>`;
+      return;
+    }
+    const room = COMPOSER_MAX_PHOTOS - composerPhotos.length;
+    if (room <= 0) {
+      msg.innerHTML = `<div class="error">You can add up to ${COMPOSER_MAX_PHOTOS} photos.</div>`;
+      return;
+    }
+    files.slice(0, room).forEach((file) => {
+      const item = {
+        id: photoUuid(), file, preview: URL.createObjectURL(file),
+        status: 'pending', progress: 0, url: '',
+      };
+      composerPhotos.push(item);
+      uploadComposerPhoto(item);
+    });
+    renderComposerPhotos();
+  };
+
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const errBox = document.getElementById('composerErr');
     const text = document.getElementById('composerText').value.trim();
-    if (!text) { errBox.innerHTML = `<div class="error">Write something first.</div>`; return; }
+    const done = composerPhotos.filter((p) => p.status === 'done' && p.url);
+    const failed = composerPhotos.filter((p) => p.status === 'error');
+    if (!text && !done.length) {
+      errBox.innerHTML = `<div class="error">${failed.length ? 'Those photos failed to upload — remove them or write something to post.' : 'Write something or add a photo first.'}</div>`;
+      return;
+    }
     const btn = document.getElementById('composerBtn');
+    btn.dataset.posting = '1';
     btn.disabled = true; btn.textContent = 'Posting…';
     try {
+      const urls = done.map((p) => p.url); // picker order is preserved in composerPhotos
       const data = await api('/api/moments/pub_moments', {
         describe: text,
         visibility: Number(document.getElementById('composerVisibility').value),
-        images: '',
+        images: urls.join(','),
+        images_sort: urls.map((_, i) => i).join(','),
       });
+      composerPhotos.forEach((p) => URL.revokeObjectURL(p.preview));
+      composerPhotos = [];
       feedPage = 1;
       await viewFeed();
       const note = document.createElement('div');
@@ -446,6 +620,7 @@ function bindComposer() {
     } catch (e) {
       errBox.innerHTML = `<div class="error">${esc(e.message)}</div>`;
       btn.disabled = false; btn.textContent = 'Post';
+      delete btn.dataset.posting;
     }
   };
 }
