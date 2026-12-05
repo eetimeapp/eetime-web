@@ -137,9 +137,15 @@ const fmtTime = (t) => {
   const d = new Date((n < 1e12 ? n * 1000 : n));
   return d.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
+/* Legacy posts (pre-2024) store media on http://www.eetimeapppic.com/uploads/… —
+   that host no longer serves the files (404) and plain HTTP is blocked as mixed
+   content on the HTTPS web version. The same files are live on the API host. */
+const fixUrl = (u) => String(u || '')
+  .replace(/^https?:\/\/www\.eetimeapppic\.com\//i, 'https://ceshi.eetimeapppic.com/')
+  .replace(/^http:\/\/ceshi\.eetimeapppic\.com\//i, 'https://ceshi.eetimeapppic.com/');
 function mediaHtml(images, single = false) {
   if (!images) return '';
-  const urls = String(images).split(',').map((s) => s.trim()).filter(Boolean);
+  const urls = String(images).split(',').map((s) => fixUrl(s.trim())).filter(Boolean);
   if (!urls.length) return '';
   const items = urls.map((u) =>
     /\.(mp4|mov|m4v)(\?|$)/i.test(u)
@@ -163,7 +169,7 @@ function momentCard(m, { single = false } = {}) {
   const rImg = myReactionImg(m);
   return `<article class="card" data-post="${m.id}">
     <div class="post-head">
-      ${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}
+      ${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}
       <div>
         <span class="name">${esc(u.nickname || 'EETime user')}</span>
         ${m.hobby_name ? `<span class="tag">${esc(m.hobby_name)}</span>` : ''}
@@ -218,7 +224,7 @@ function commentHtml(c, depth = 0) {
   const kids = Array.isArray(c.children) ? c.children : [];
   return `<div class="comment${depth ? ' comment-nested' : ''}">
     <div class="comment-main">
-      ${cu.avatar ? `<img src="${esc(cu.avatar)}" alt="">` : ''}
+      ${cu.avatar ? `<img src="${esc(fixUrl(cu.avatar))}" alt="">` : ''}
       <div class="comment-body">
         <span class="name">${esc(cu.nickname || 'EETime user')}</span>
         ${c.to_user && c.to_user.nickname ? `<span class="small muted"> → ${esc(c.to_user.nickname)}</span>` : ''}
@@ -351,7 +357,7 @@ function renderUserBox() {
   const box = document.getElementById('userbox');
   const u = store.user;
   if (store.token && u) {
-    box.innerHTML = `${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}<span>${esc(u.nickname || '')}</span>
+    box.innerHTML = `${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}<span>${esc(u.nickname || '')}</span>
       <button class="ghost" id="logoutBtn">Log out</button>`;
     document.getElementById('logoutBtn').onclick = () => { store.token = ''; store.user = null; renderUserBox(); location.hash = '#/login'; };
   } else {
@@ -530,7 +536,7 @@ function composerHtml() {
   const u = store.user || {};
   return `<form class="card composer" id="composerForm">
     <div class="post-head">
-      ${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : ''}
+      ${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}
       <div><span class="name">${esc(u.nickname || 'You')}</span>
       <div class="small muted">Share a moment</div></div>
     </div>
@@ -660,7 +666,7 @@ async function viewSquare() {
       const s = n.sender || {};
       return `<article class="card">
         <div class="post-head">
-          ${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : ''}
+          ${s.avatar ? `<img src="${esc(fixUrl(s.avatar))}" alt="">` : ''}
           <div><span class="name">${esc(s.nickname || 'EETime user')}</span>
           ${n.category && n.category.name ? `<span class="tag">${esc(n.category.name)}</span>` : ''}
           <div class="small muted">${fmtTime(n.create_time)}</div></div>
@@ -681,7 +687,7 @@ async function viewCheckins() {
   try {
     const me = await api('/api/user/mine', {});
     let html = `<div class="card"><div class="profile-head">
-      ${me.avatar ? `<img src="${esc(me.avatar)}" alt="">` : ''}
+      ${me.avatar ? `<img src="${esc(fixUrl(me.avatar))}" alt="">` : ''}
       <div>
         <h2 style="margin:0">${esc(me.nickname || '')}</h2>
         <div class="muted small">${esc(me.signature || '')}</div>
