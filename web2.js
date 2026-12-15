@@ -339,16 +339,32 @@ async function ck2Trip(id) {
     const t = (h && (h.trip || h.activity || h.info)) || h || {};
     const s = ck2.date(t.start_time), days = s ? Math.ceil((s - Date.now()) / 86400000) : null;
     const plan = ck2.arr(p && (p.days || p.plans || p));
-    // the plan may come as days with stops inside, or as one flat list of stops: both are shown
+    // Nicky 2026-12-15 (everything sat under "Day 1" with no times): each stop carries its own start_time (and
+    // no_time = 1 when no hour was set), exactly what the app reads; the stops are put under the day they fall on.
     let planHtml = '';
-    const stopHtml = (x) => `<div class="ck2-stop"><span class="tm">${esc(x.time || x.start || x.time_text || '')}</span><div><b>${esc(x.title || x.name || x.place_name || x.place || '')}</b>${x.note || x.remark || x.address ? `<div class="small muted">${esc(x.note || x.remark || x.address)}</div>` : ''}</div></div>`;
-    if (plan.length && plan.some((x) => Array.isArray(x.list || x.items || x.stops || x.plans))) {
-      planHtml = plan.map((dy, i) => { const st = dy.list || dy.items || dy.stops || dy.plans || []; return `<div class="ck2-day"><h4>${esc(dy.title || dy.date_text || dy.date || ('Day ' + (dy.day || i + 1)))}</h4>${st.length ? st.map(stopHtml).join('') : `<div class="small muted">Nothing planned yet.</div>`}</div>`; }).join('');
-    } else if (plan.length) {
-      const by = {};
-      plan.forEach((x) => { const k = x.day ?? x.day_index ?? x.date ?? 1; (by[k] = by[k] || []).push(x); });
-      planHtml = Object.keys(by).map((k) => `<div class="ck2-day"><h4>${/^\d+$/.test(String(k)) && Number(k) < 400 ? 'Day ' + esc(k) : esc(ck2.day(k) || k)}</h4>${by[k].map(stopHtml).join('')}</div>`).join('');
-    }
+    const key = (d) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+    const t0 = ck2.date(t.start_time), day0 = t0 ? new Date(t0.getFullYear(), t0.getMonth(), t0.getDate()) : null;
+    const stops = plan.map((x) => ({ x, d: ck2.date(x.start_time) })).sort((a, b) => (a.d ? a.d.getTime() : 9e15) - (b.d ? b.d.getTime() : 9e15));
+    const groups = [];
+    stops.forEach((sp) => {
+      const k = sp.d ? key(sp.d) : 0;
+      let g = groups.find((q) => q.k === k); if (!g) { g = { k, d: sp.d, list: [] }; groups.push(g); }
+      g.list.push(sp);
+    });
+    const stopHtml = (sp) => {
+      const x = sp.x, hasTime = sp.d && String(x.no_time ?? '0') !== '1';
+      const tm = hasTime ? sp.d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const paid = String(x.pay_status ?? x.paid ?? '') === '1';
+      return `<div class="ck2-stop"><span class="tm">${esc(tm)}</span><div><b>${esc(x.title || x.name || '')}</b>${paid ? ' <span class="tag">Paid</span>' : ''}${x.address ? `<div class="small muted">${esc(x.address)}</div>` : ''}</div></div>`;
+    };
+    planHtml = groups.map((g) => {
+      let head = 'No date yet';
+      if (g.d) {
+        const n = day0 ? Math.round((new Date(g.d.getFullYear(), g.d.getMonth(), g.d.getDate()) - day0) / 86400000) + 1 : 0;
+        head = (n >= 1 && n <= 400 ? 'Day ' + n + ' · ' : '') + g.d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+      return `<div class="ck2-day"><h4>${esc(head)}</h4>${g.list.map(stopHtml).join('')}</div>`;
+    }).join('');
     $app.innerHTML = `<p><a href="#/trips">← My trips</a></p>
       <div class="ck2-profile"><div class="ck2-cover"${t.image ? ` style="background:url('${esc(fixUrl(t.image))}') center/cover"` : ''}></div>
         <div style="padding:16px 18px"><h2 style="margin:0 0 6px">${esc(t.title || 'Trip')}</h2>
