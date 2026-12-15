@@ -67,7 +67,7 @@ const CK2_MENU = [
   ['feed', '#/feed', '🏠', 'Home'],
   ['friends', '#/friends', '👥', 'Friends'],
   ['notifications', '#/notifications', '🔔', 'Notifications'],
-  ['square', '#/square', '🧭', 'Square'],
+  ['square', '#/square', '🧭', 'Guides'],   // Nicky 2026-12-15: this page is called Guides (攻略), not Square
   ['trips', '#/trips', '🧳', 'Trips'],
   ['footprints', '#/footprints', '📍', 'Footprints'],
   ['saved', '#/saved', '⭐', 'Saved'],
@@ -404,13 +404,13 @@ async function ck2Footprints() {
 async function ck2Search(q) {
   setNav('');
   if (requireLogin('search')) return;
-  $app.innerHTML = ck2.page('Search: ' + q) + `<h3>People</h3><div id="ck2SP"></div><h3>Square</h3><div id="ck2SS"><div class="card center muted">Searching…</div></div>`;
+  $app.innerHTML = ck2.page('Search: ' + q) + `<h3>People</h3><div id="ck2SP"></div><h3>Guides</h3><div id="ck2SS"><div class="card center muted">Searching…</div></div>`;
   ck2Find(q, document.getElementById('ck2SP'));
   try {
     const l = ck2.arr(await api('/api/square/get_square_list', { limit: 30, keywords: q })).filter((n) => JSON.stringify([n.title, n.content, n.describe]).toLowerCase().includes(q.toLowerCase()));
-    document.getElementById('ck2SS').innerHTML = l.length ? `<div class="square-grid">${l.map((n) => squareCard(n)).join('')}</div>` : ck2.empty('Nothing in Square matches that yet.');
+    document.getElementById('ck2SS').innerHTML = l.length ? `<div class="square-grid">${l.map((n) => squareCard(n)).join('')}</div>` : ck2.empty('No guide matches that yet.');
     if (typeof bindSquareCards === 'function') bindSquareCards(document.getElementById('ck2SS'));
-  } catch (e) { document.getElementById('ck2SS').innerHTML = ck2.empty('Square search is not available right now.'); }
+  } catch (e) { document.getElementById('ck2SS').innerHTML = ck2.empty('Guide search is not available right now.'); }
 }
 
 /* ---------- routes handled here (app.js asks first) ---------- */

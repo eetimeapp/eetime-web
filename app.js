@@ -912,7 +912,7 @@ function squareCoverHtml(n) {
 }
 function squareCard(n) {
   const s = n.sender || {};
-  return `<article class="card sq-card" data-sq="${n.id}" tabindex="0" role="link" aria-label="Open Square post">
+  return `<article class="card sq-card" data-sq="${n.id}" tabindex="0" role="link" aria-label="Open guide">
     ${squareCoverHtml(n)}
     <div class="post-text clamp2">${esc(n.describe || '')}</div>
     <div class="post-head sq-head">
@@ -950,10 +950,10 @@ async function fetchSquareBatch() {
 }
 async function viewSquare() {
   setNav('square');
-  if (requireLogin('Square')) return;
+  if (requireLogin('guides')) return;
   squareShownIds = []; // fresh batch (also resets the per-category exclusion list)
   $app.innerHTML = `<div class="chips" id="sqChips"><span class="small muted">Loading categories…</span></div>
-    <div id="sqList"><div class="card center muted">Loading the Square…</div></div>
+    <div id="sqList"><div class="card center muted">Loading guides…</div></div>
     <div class="loadmore hidden" id="sqMoreWrap"><button type="button" class="ghost" id="sqMoreBtn">Load more</button></div>
     <p class="small muted center hidden" id="sqEnd">No more posts.</p>`;
   try {
@@ -981,7 +981,7 @@ async function loadMoreSquare(btn, first = false) {
     const fresh = batch.filter((n) => !squareShownIds.includes(Number(n.id)));
     fresh.forEach((n) => squareShownIds.push(Number(n.id)));
     if (first) {
-      listBox.innerHTML = fresh.length ? fresh.map(squareCard).join('') : `<div class="card center muted">No Square posts here yet.</div>`;
+      listBox.innerHTML = fresh.length ? fresh.map(squareCard).join('') : `<div class="card center muted">No guides here yet.</div>`;
     } else if (fresh.length) {
       listBox.insertAdjacentHTML('beforeend', fresh.map(squareCard).join(''));
     }
@@ -1026,16 +1026,16 @@ async function viewSquareDetail(id) {
   try {
     n = await api('/api/square/get_square_notes_detail', { notes_id: Number(id) }, { auth: !!store.token });
   } catch (e) {
-    $app.innerHTML = `<p><a class="btn ghost small-btn" href="#/square">← Square</a></p>
+    $app.innerHTML = `<p><a class="btn ghost small-btn" href="#/square">← Guides</a></p>
       <div class="card center"><h2>Couldn't load this post</h2><p class="muted">${esc(e.message)}</p></div>`;
     return;
   }
   const s = n.sender || {};
   const loggedIn = !!store.token;
   const mine = loggedIn && store.user && Number(s.user_id) === Number(store.user.id);
-  document.title = (n.describe ? n.describe.slice(0, 60) + ' · ' : '') + 'EETime Square';
+  document.title = (n.describe ? n.describe.slice(0, 60) + ' · ' : '') + 'EETime Guides';
   $app.innerHTML = `
-    <p><a class="btn ghost small-btn" href="#/square">← Square</a></p>
+    <p><a class="btn ghost small-btn" href="#/square">← Guides</a></p>
     <article class="card">
       <div class="post-head">
         ${s.avatar ? `<img src="${esc(fixUrl(s.avatar))}" alt="">` : ''}
