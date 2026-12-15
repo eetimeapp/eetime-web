@@ -4,33 +4,48 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>EETime — Web</title>
-<meta name="description" content="EETime web version: record life, share what matters, earn rewards.">
+<meta name="description" content="EETime on the web: your friends' posts, Square, trips and footprints — the same account as the app.">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="web2.css">
 <link rel="icon" type="image/png" href="logo.png">
 </head>
 <body>
 <header id="topbar">
   <a class="brand" href="#/feed"><span class="brand-tile"><img class="brand-logo" src="logo.png" alt=""></span><span class="brand-name">EETime</span></a>
+  <form id="ck2Search" class="ck2-search" autocomplete="off"><input id="ck2SearchInput" type="search" placeholder="Search people and Square…" maxlength="60"></form>
   <nav id="mainnav">
-    <a href="#/feed" data-nav="feed">Feed</a>
+    <a href="#/feed" data-nav="feed">Home</a>
     <a href="#/square" data-nav="square">Square</a>
-    <a href="#/checkins" data-nav="checkins">My Check-ins</a>
-    <a href="#/goals" data-nav="goals">Goals</a>
+    <a href="#/trips" data-nav="trips">Trips</a>
+    <a href="#/footprints" data-nav="footprints">Footprints</a>
   </nav>
+  <a id="ck2Bell" class="ck2-round hidden" href="#/notifications" title="Notifications" aria-label="Notifications">🔔<span id="ck2BellDot" class="ck2-dot hidden"></span></a>
+  <button id="ck2Theme" class="ck2-round" type="button" title="Light / dark" aria-label="Light or dark">🌓</button>
   <div id="userbox"></div>
 </header>
 
-<main id="app">
-  <div class="card center muted">Loading…</div>
-</main>
+<div id="ck2Shell">
+  <aside id="ck2Left" class="hidden"></aside>
+  <main id="app">
+    <div class="card center muted">Loading…</div>
+  </main>
+  <aside id="ck2Right" class="hidden"></aside>
+</div>
 
-<footer class="foot muted">EETime Web · Phase 2 · Your Life. Your Memories. Your EETime.</footer>
+<nav id="ck2Tabs" class="hidden">
+  <a href="#/feed" data-nav="feed">🏠<span>Home</span></a>
+  <a href="#/square" data-nav="square">🧭<span>Square</span></a>
+  <a href="#/trips" data-nav="trips">🧳<span>Trips</span></a>
+  <a href="#/notifications" data-nav="notifications">🔔<span>Alerts</span></a>
+  <a href="#/me" data-nav="me">👤<span>Me</span></a>
+</nav>
+
+<footer class="foot muted">EETime Web · Your Life. Your Memories. Your EETime. · <a href="mailto:info@eetimeapp.com">Contact</a></footer>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<!-- Aliyun OSS browser SDK for direct photo uploads from the composer (STS-based).
-     If this CDN script fails to load, photo picking degrades gracefully and
-     text-only posting keeps working. -->
+<!-- Aliyun OSS browser SDK for direct photo uploads from the composer (STS-based). -->
 <script src="https://gosspublic.alicdn.com/aliyun-oss-sdk-6.20.0.min.js"></script>
+<script src="web2.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

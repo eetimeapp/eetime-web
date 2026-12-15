@@ -11,9 +11,12 @@
    See API-MAP.md for the grounded details. */
 'use strict';
 
-const API_BASE = 'https://ceshi.eetimeapppic.com';
+/* Web 2: the app's own domain first; the old address (still answering until 2027-04) is the fallback,
+   in case the new one does not allow calls from a web page yet. Whichever answers is kept for the visit. */
+const API_BASES = ['https://api.eetimeapp.com', 'https://ceshi.eetimeapppic.com'];
+let API_BASE = (() => { try { return sessionStorage.getItem('eetime_api') || API_BASES[0]; } catch (e) { return API_BASES[0]; } })();
 const APP_STORE_URL = 'https://apps.apple.com/app/id6468931634';
-const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.chuangsheng.eetime';
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.next.etime';   // Web 2: the real id of the Android app
 const APP_SCHEME = 'com.chuangsheng.eetime://'; // best-effort; no dedicated scheme/universal link exists in the app yet (see API-MAP.md)
 
 /* Google 登入設定 — Google Sign-In config.
@@ -34,15 +37,16 @@ async function api(path, params = {}, { auth = true } = {}) {
   const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
   if (auth && store.token) headers['token'] = store.token;
   let res;
-  try {
-    res = await fetch(API_BASE + path, {
-      method: 'POST',
-      headers,
-      body: 'data=' + encodeURIComponent(JSON.stringify(params)),
-    });
-  } catch (e) {
-    throw new Error('Network error — could not reach the EETime server.');
+  const body = 'data=' + encodeURIComponent(JSON.stringify(params));
+  const tries = [API_BASE].concat(API_BASES.filter((b) => b !== API_BASE));
+  for (const base of tries) {
+    try {
+      res = await fetch(base + path, { method: 'POST', headers, body });
+      if (base !== API_BASE) { API_BASE = base; try { sessionStorage.setItem('eetime_api', base); } catch (e) { } }
+      break;
+    } catch (e) { res = null; }
   }
+  if (!res) throw new Error('Network error — could not reach the EETime server.');
   const json = await res.json().catch(() => null);
   if (!json || typeof json.code === 'undefined') throw new Error('Unexpected response from the server.');
   if (json.code === 10086) {
@@ -155,7 +159,7 @@ function mediaHtml(images, single = false) {
       ? `<video src="${esc(u)}" controls preload="metadata" playsinline></video>`
       : `<img class="zoomable" src="${esc(u)}" alt="" loading="lazy">`
   ).join('');
-  return `<div class="media${single ? ' single' : ''}">${items}</div>`;
+  return `<div class="media${single ? ' single' : ''} mcount-${Math.min(urls.length, 5)}">${items}</div>`;   // Web 3: 1 big, or 1 big + 2 small, like the approved look
 }
 function placeHtml(loc) {
   if (!loc) return '';
@@ -174,23 +178,24 @@ function momentCard(m, { single = false } = {}) {
     <div class="post-head">
       ${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}
       <div>
-        <span class="name">${esc(u.nickname || 'EETime user')}</span>
+        ${loggedIn && u.id ? `<a class="name" href="#/u/${esc(u.id)}">${esc(u.nickname || 'EETime user')}</a>` : `<span class="name">${esc(u.nickname || 'EETime user')}</span>`}
         ${m.hobby_name ? `<span class="tag">${esc(m.hobby_name)}</span>` : ''}
-        <div class="small muted">${fmtTime(m.create_time)}</div>
+        <div class="small muted">${typeof ck2 !== 'undefined' ? esc(ck2.ago(m.create_time)) : fmtTime(m.create_time)}</div>
       </div>
+      ${typeof ck2CardExtra === 'function' ? ck2CardExtra(m) : ''}
     </div>
     ${placeHtml(m.locations)}
     <div class="post-text">${esc(m.describe || '')}</div>
     ${mediaHtml(m.images, single)}
-    <div class="counts">
-      <span class="reaction-display">${rImg ? `<img class="reaction-img" src="${esc(rImg)}" alt="">` : '💛'} <span class="reaction-count">${m.emoji_reactions_count ?? 0}</span></span>
-      <span>💬 <span class="comment-count">${m.comment_count ?? 0}</span></span>
-      <span>↗ ${m.share_records_count ?? 0}</span>
-      <a href="#/p/${m.id}">Open / share</a>
+    <div class="counts ck3-counts">
+      <span class="reaction-display">${rImg ? `<img class="reaction-img" src="${esc(rImg)}" alt="">` : '<span class="ck3-like-dot">👍</span><span class="ck3-like-dot red">❤</span>'} <span class="reaction-count">${m.emoji_reactions_count ?? 0}</span></span>
+      <span class="ck3-right"><span class="comment-count">${m.comment_count ?? 0}</span> comments · ${m.share_records_count ?? 0} shares</span>
     </div>
-    ${loggedIn ? `<div class="post-actions">
-      <button type="button" class="ghost small-btn" data-action="react">💛 React</button>
-      <button type="button" class="ghost small-btn" data-action="toggle-comments">💬 Comments</button>
+    ${loggedIn ? `<div class="post-actions ck3-actions">
+      <button type="button" data-action="react"><svg viewBox="0 0 24 24"><path d="M7 10v11H3V10h4zm0 0l4-8a2.5 2.5 0 0 1 2.5 2.5V8h5.2a2 2 0 0 1 2 2.4l-1.6 8a2 2 0 0 1-2 1.6H7"/></svg>Like</button>
+      <button type="button" data-action="toggle-comments"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5z"/></svg>Comment</button>
+      <button type="button" data-ck3="share"><svg viewBox="0 0 24 24"><path d="M14 5l7 7-7 7v-4c-6 0-9 2-11 5 1-7 4-11 11-11V5z"/></svg>Share</button>
+      <button type="button" data-ck3="save"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg>Save</button>
     </div>
     <div class="emoji-picker hidden"></div>
     <div class="comments-box hidden">
@@ -234,7 +239,7 @@ function commentHtml(c, depth = 0) {
         <div class="comment-text">${esc(c.content || '')}</div>
         ${c.images ? mediaHtml(c.images) : ''}
         <div class="small muted">${esc(c.create_time_text || fmtTime(c.create_time))}${(c.emoji_reactions_count ?? 0) ? ` · 💛 ${c.emoji_reactions_count}` : ''}
-          <button type="button" class="link-btn" data-action="reply" data-cid="${c.id}" data-cname="${esc(cu.nickname || '')}">Reply</button>
+          <button type="button" class="link-btn" data-action="reply" data-cid="${c.id}" data-cname="${esc(cu.nickname || '')}">Reply</button>${typeof ck2CommentAct === 'function' ? ck2CommentAct(c) : ''}
         </div>
       </div>
     </div>
@@ -253,6 +258,7 @@ async function loadComments(card, momentsId) {
   }
 }
 function bindCommentButtons(card, momentsId) {
+  if (typeof ck2BindComments === 'function') ck2BindComments(card, momentsId);   // Web 2: delete my own comment
   card.querySelectorAll('[data-action="reply"]').forEach((btn) => {
     btn.onclick = () => {
       const form = card.querySelector('.comment-form');
@@ -264,6 +270,7 @@ function bindCommentButtons(card, momentsId) {
   });
 }
 function bindPostInteractions(root) {
+  if (typeof ck2BindCard === 'function') ck2BindCard(root);   // Web 2: the ⋯ menu (copy link / save / delete)
   root.querySelectorAll('article[data-post]').forEach((card) => {
     const momentsId = card.dataset.post;
     const reactBtn = card.querySelector('[data-action="react"]');
@@ -354,18 +361,19 @@ function showError(e) {
   $app.innerHTML = `<div class="error">${esc(e.message)}</div>` + $app.innerHTML;
 }
 function setNav(name) {
-  document.querySelectorAll('#mainnav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));   // Web 2: top bar, left menu and phone tabs together
 }
 function renderUserBox() {
   const box = document.getElementById('userbox');
   const u = store.user;
   if (store.token && u) {
-    box.innerHTML = `${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}<span>${esc(u.nickname || '')}</span>
-      <button class="ghost" id="logoutBtn">Log out</button>`;
+    box.innerHTML = `<a class="ck4-user" href="#/me">${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}<span>${esc(u.nickname || '')}</span></a>
+      <button class="ghost" id="logoutBtn" title="Log out">Log out</button>`;   // Web 4: photo + name open the profile
     document.getElementById('logoutBtn').onclick = () => { store.token = ''; store.user = null; renderUserBox(); location.hash = '#/login'; };
   } else {
     box.innerHTML = `<a class="btn" href="#/login">Log in</a>`;
   }
+  if (typeof ck2Shell === 'function') ck2Shell();   // Web 2: menu and side column follow the login state
 }
 
 /* ---------- views ---------- */
@@ -735,26 +743,26 @@ async function uploadComposerPhoto(item) {
 }
 
 function composerHtml() {
+  /* Web 3 (the look Nicky sent on 2026-12-15): photo + "what's happening" on top, tool chips and Post under it */
   const u = store.user || {};
-  return `<form class="card composer" id="composerForm">
-    <div class="post-head">
-      ${u.avatar ? `<img src="${esc(fixUrl(u.avatar))}" alt="">` : ''}
-      <div><span class="name">${esc(u.nickname || 'You')}</span>
-      <div class="small muted">Share a moment</div></div>
+  return `<form class="card composer ck3-composer" id="composerForm">
+    <div class="ck3-ctop">
+      ${u.avatar ? `<img class="ck3-cav" src="${esc(fixUrl(u.avatar))}" alt="">` : `<span class="ck3-cav"></span>`}
+      <textarea id="composerText" rows="1" placeholder="What's happening in your travel life?" maxlength="2000"></textarea>
     </div>
-    <textarea id="composerText" rows="3" placeholder="What's happening in your real life?" maxlength="2000"></textarea>
     <div id="composerPhotos" class="photo-strip"></div>
     <div id="composerPhotoMsg"></div>
     <div id="composerErr"></div>
-    <div class="composer-row">
-      <label class="small muted">Who can see this
-        <select id="composerVisibility">
-          <option value="1">🌍 Public</option>
-          <option value="2">👥 Friends only</option>
-          <option value="5">🔒 Only me</option>
-        </select>
-      </label>
-      <button type="button" class="ghost small-btn" id="composerPhotoBtn">📷 Add photos</button>
+    <div class="composer-row ck3-crow">
+      <button type="button" class="ck3-tool" id="composerPhotoBtn"><span>🖼️</span> Photo</button>
+      <button type="button" class="ck3-tool ck4-appbtn" data-say="Making a trip"><span>🧳</span> Create Trip</button>
+      <button type="button" class="ck3-tool" id="ck3CheckinBtn"><span>📍</span> Check-in</button>
+      <button type="button" class="ck3-tool ck4-appbtn" data-say="Polls"><span>📊</span> Poll</button>
+      <select id="composerVisibility" class="ck3-tool" aria-label="Who can see this">
+        <option value="1">🌍 Public</option>
+        <option value="2">👥 Friends only</option>
+        <option value="5">🔒 Only me</option>
+      </select>
       <input type="file" id="composerPhotoInput" accept="image/*" multiple hidden>
       <button type="submit" id="composerBtn">Post</button>
     </div>
@@ -762,6 +770,11 @@ function composerHtml() {
 }
 function bindComposer() {
   const form = document.getElementById('composerForm');
+  const ck3T = document.getElementById('composerText');   // Web 3: the box grows with the words
+  if (ck3T) ck3T.addEventListener('input', () => { ck3T.style.height = 'auto'; ck3T.style.height = Math.min(220, ck3T.scrollHeight) + 'px'; });
+  form.querySelectorAll('.ck4-appbtn').forEach((b) => b.onclick = () => { if (typeof ck2 !== 'undefined') ck2.toast(b.dataset.say + ' — open the EETime app for this (coming to web later)'); });
+  const ck3C = document.getElementById('ck3CheckinBtn');
+  if (ck3C) ck3C.onclick = () => { if (typeof ck2 !== 'undefined') ck2.toast('Check-ins use your phone\'s location — open the EETime app'); };
   if (!form) return;
   // Fresh composer instance: drop any state left over from a previous render.
   composerPhotos.forEach((p) => URL.revokeObjectURL(p.preview));
@@ -1293,6 +1306,7 @@ function route() {
   const hash = location.hash || '#/feed';
   $app.classList.remove('layout-wide');
   document.title = 'EETime — Web';
+  if (typeof ck2Route === 'function' && ck2Route(hash)) return;   // Web 2 pages: notifications, friends, profiles, saved, trips, footprints, search
   const shareMatch = hash.match(/^#\/p\/(\d+)/);
   if (shareMatch) return viewShare(shareMatch[1]);
   if (hash.startsWith('#/login')) return viewLogin();
