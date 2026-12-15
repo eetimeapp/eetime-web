@@ -895,6 +895,7 @@ async function viewFeed() {
      (user / to_user / children) — Square's own tree, token required. */
 const SQUARE_BATCH = 15;
 let squareClassId = 0;   // 0 = All categories
+let squareFeed = 'hot';  // hot | new | pick | event - as in the app
 let squareShownIds = []; // note ids currently on screen (sent back as `ids`)
 let squareCatsCache = null;
 
@@ -944,7 +945,10 @@ async function loadSquareCats() {
 async function fetchSquareBatch() {
   const params = { limit: SQUARE_BATCH };
   if (squareClassId > 0) params.class_id = squareClassId;
-  if (squareShownIds.length) params.ids = squareShownIds.slice();
+  else params.ck780_feed = squareFeed;   // the same lists the app shows: hot | new | pick | event
+  // Nicky 2026-12-15 (only his own posts kept coming back): the app sends the ids already shown as ONE comma-joined
+  // text; the web sent a list, which the server did not take as "skip these", so the same posts came again and again.
+  if (squareShownIds.length) params.ids = squareShownIds.join(',');
   const data = await api('/api/square/get_square_list', params);
   return Array.isArray(data) ? data : (data.list || []);
 }
@@ -952,7 +956,9 @@ async function viewSquare() {
   setNav('square');
   if (requireLogin('guides')) return;
   squareShownIds = []; // fresh batch (also resets the per-category exclusion list)
-  $app.innerHTML = `<div class="chips" id="sqChips"><span class="small muted">Loading categories…</span></div>
+  const feeds = [['hot', '🔥 Hot'], ['new', '🆕 New'], ['pick', '⭐ Picks'], ['event', '🎉 Events']];
+  $app.innerHTML = `<div class="chips" id="sqFeeds">${feeds.map((f) => `<button type="button" class="chip${squareClassId === 0 && squareFeed === f[0] ? ' active' : ''}" data-feed="${f[0]}">${f[1]}</button>`).join('')}</div>
+    <div class="chips" id="sqChips"><span class="small muted">Loading categories…</span></div>
     <div id="sqList"><div class="card center muted">Loading guides…</div></div>
     <div class="loadmore hidden" id="sqMoreWrap"><button type="button" class="ghost" id="sqMoreBtn">Load more</button></div>
     <p class="small muted center hidden" id="sqEnd">No more posts.</p>`;
@@ -968,6 +974,7 @@ async function viewSquare() {
       });
     }
   } catch (e) { /* categories are an enhancement — the list still loads without them */ }
+  document.querySelectorAll('#sqFeeds [data-feed]').forEach((b) => { b.onclick = () => { squareFeed = b.dataset.feed; squareClassId = 0; viewSquare(); }; });
   const moreBtn = document.getElementById('sqMoreBtn');
   if (moreBtn) moreBtn.onclick = () => loadMoreSquare(moreBtn, false);
   await loadMoreSquare(null, true);
