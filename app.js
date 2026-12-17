@@ -1308,12 +1308,89 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') stepLightbox(-1);
 });
 
+/* ---------- shared trip countdown (#/t/<data>) ----------
+   Nicky 2026-12-17: the app's 分享 button on a trip countdown makes a link with only what is safe to show -
+   trip name, dates, number of people, cover picture, who shares it. No packing list, passport or plan.
+   The numbers tick every second; "See the trip" opens the trip in the app, or the store without the app. */
+let ckTripTimer = null;
+function ckTripData(code) {
+  try {
+    let b = code.replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    const bin = atob(b);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { return null; }
+}
+function viewTripCountdown(code) {
+  setNav('');
+  $app.classList.add('layout-wide');
+  if (ckTripTimer) { clearInterval(ckTripTimer); ckTripTimer = null; }
+  const d = ckTripData(code);
+  if (!d || !d.s) {
+    $app.innerHTML = `<div class="card center"><h2>This link doesn't work</h2><p class="muted">Ask your friend to share the trip again.</p>
+      <a class="btn" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the EETime app</a></div>`;
+    return;
+  }
+  const title = String(d.t || 'A trip');
+  document.title = title + ' · EETime';
+  const fmt = (u) => new Date(u * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const dates = fmt(d.s) + (d.e && d.e !== d.s ? ' – ' + fmt(d.e) : '');
+  const people = Number(d.p || 0) > 1 ? ' · ' + Number(d.p) + ' people' : '';
+  const who = String(d.n || '');
+  const cover = /^https:\/\//.test(String(d.c || '')) ? String(d.c) : '';
+  const isAndroid = /android/i.test(navigator.userAgent);
+  const appLink = isAndroid ? 'eetimeopen://com.next.etime/openwith?type=activity&id=' + encodeURIComponent(d.i || '')
+    : 'https://go.eetimeapp.com/share/5?id=' + encodeURIComponent(d.i || '');
+  $app.innerHTML = `
+    <div class="ck-trip-share">
+      <div class="ck-trip-card"${cover ? ` style="background-image:linear-gradient(rgba(20,16,40,.55),rgba(20,16,40,.75)),url('${esc(cover)}')"` : ''}>
+        ${who ? `<div class="ck-trip-who"><span class="ck-trip-av">${esc(who.slice(0, 1).toUpperCase())}</span>${esc(who)} is going on a trip</div>` : ''}
+        <div class="ck-trip-badge" id="ckTripBadge">Getting ready!</div>
+        <h1 class="ck-trip-title">${esc(title)}</h1>
+        <div class="ck-trip-sub">${esc(dates + people)}</div>
+        <div class="ck-trip-clock" id="ckTripClock"></div>
+        <a class="ck-trip-btn" href="${esc(appLink)}" id="ckTripOpen">See the trip in EETime</a>
+        <div class="ck-trip-small">No app? <a href="${isAndroid ? PLAY_URL : APP_STORE_URL}" target="_blank" rel="noopener">Get EETime free</a></div>
+      </div>
+      <p class="muted small center">Only the trip name, dates and cover are shared. Packing lists and plans stay private.</p>
+    </div>`;
+  if (isAndroid) document.getElementById('ckTripOpen').addEventListener('click', () => {
+    setTimeout(() => { if (!document.hidden) location.href = PLAY_URL; }, 1600);   // the app did not open: go to the store
+  });
+  const clock = document.getElementById('ckTripClock'), badge = document.getElementById('ckTripBadge');
+  const tick = () => {
+    const now = Date.now() / 1000;
+    if (now >= d.s) {
+      const end = (d.e || d.s) + 86400;
+      if (now < end) {
+        const day = Math.floor((now - d.s) / 86400) + 1, total = Math.max(1, Math.round(((d.e || d.s) - d.s) / 86400) + 1);
+        badge.textContent = 'Happening now';
+        clock.innerHTML = `<div class="ck-trip-now">Day ${day} of ${total}</div>`;
+      } else {
+        badge.textContent = 'Trip done';
+        clock.innerHTML = `<div class="ck-trip-now">This trip has ended</div>`;
+      }
+      return;
+    }
+    let left = Math.floor(d.s - now);
+    const v = [Math.floor(left / 86400), Math.floor(left % 86400 / 3600), Math.floor(left % 3600 / 60), left % 60];
+    const names = ['days', 'hours', 'min', 'sec'];
+    clock.innerHTML = v.map((x, i) => `<div class="ck-trip-box"><b${i === 0 ? ' class="gold"' : ''}>${String(x).padStart(2, '0')}</b><span>${names[i]}</span></div>`).join('');
+  };
+  tick();
+  ckTripTimer = setInterval(() => { if (!document.getElementById('ckTripClock')) { clearInterval(ckTripTimer); ckTripTimer = null; return; } tick(); }, 1000);
+}
+
 /* ---------- router ---------- */
 function route() {
   const hash = location.hash || '#/feed';
   $app.classList.remove('layout-wide');
   document.title = 'EETime — Web';
   if (typeof ck2Route === 'function' && ck2Route(hash)) return;   // Web 2 pages: notifications, friends, profiles, saved, trips, footprints, search
+  const tripMatch = hash.match(/^#\/t\/([A-Za-z0-9_-]+)/);   // Nicky 2026-12-17: a shared trip countdown
+  if (tripMatch) return viewTripCountdown(tripMatch[1]);
   const shareMatch = hash.match(/^#\/p\/(\d+)/);
   if (shareMatch) return viewShare(shareMatch[1]);
   if (hash.startsWith('#/login')) return viewLogin();
